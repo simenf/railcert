@@ -58,10 +58,13 @@ type Emit = (event: string, data: unknown) => void;
 /** How many times to re-ask when the model ends with an empty answer. */
 const MAX_EMPTY_RETRIES = 1;
 /** Output-token allowance for the empty-answer retry. */
-const RETRY_MAX_TOKENS = 32000;
+const RETRY_MAX_TOKENS = 64000;
 /** Output-token allowance per model call. Generous so reasoning models have room to think and still answer;
  * it is a cap, not a charge: only tokens actually generated are billed. */
-const MAX_TOKENS = 16000;
+const MAX_TOKENS = 32000;
+/** How long one model call may stay silent (no bytes) before we give up. Thinking models send nothing
+ * while they think, and with a long tool history that can take minutes (seen: >60 s on Gemini 4). */
+export const MODEL_IDLE_TIMEOUT_MS = 180_000;
 const EMPTY_RETRY_NUDGE =
   "Your last message was empty. Write your final answer to the user's question now, using only the sources you have already retrieved, following all the answer rules (direct answer first, [c:id] citations, the FOLLOWUPS line). If the library does not contain the answer, say so.";
 
@@ -129,6 +132,7 @@ export async function runAgent(env: Env, history: ChatMessage[], model: string, 
       // Reasoning models can spend the whole allowance on hidden reasoning and return no text
       // (finish_reason "length"); the empty-answer retry gets a much larger allowance.
       maxTokens: retryFinal ? RETRY_MAX_TOKENS : MAX_TOKENS,
+      idleTimeoutMs: MODEL_IDLE_TIMEOUT_MS,
       signal,
       onToolCall: () => {
         sawTool = true;

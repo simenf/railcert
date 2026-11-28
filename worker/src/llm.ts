@@ -122,7 +122,7 @@ export async function chat(req: LlmRequest): Promise<LlmResult> {
         signal: ctl.signal,
       });
     } catch (e) {
-      if (timedOut) throw new LlmError("The language model did not respond in time");
+      if (timedOut) throw new LlmError(`The language model did not respond within ${Math.round(idle / 1000)} s (timeout)`);
       throw new LlmError(`Could not reach the language model: ${(e as Error).message}`);
     }
     arm();
@@ -220,7 +220,7 @@ async function readStream(res: Response, req: LlmRequest, arm: () => void, timed
     if (!done && buf.startsWith("data:")) handle(buf.slice(5).trim());
   } catch (e) {
     if (e instanceof LlmError) throw e;
-    if (timedOut()) throw new LlmError("The language model stopped responding (timeout)");
+    if (timedOut()) throw new LlmError(`The language model stopped responding for ${Math.round((req.idleTimeoutMs ?? 60_000) / 1000)} s (timeout)`);
     throw new LlmError(`Stream from the language model failed: ${(e as Error).message}`);
   } finally {
     reader.cancel().catch(() => {});
