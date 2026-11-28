@@ -53,19 +53,21 @@ only deploy target (`wrangler deploy --env production`) and the only place the r
 | `AI` | Workers AI | query embeddings with `@cf/baai/bge-m3`. Optional in local dev |
 | `ASSETS` | static assets | `worker/public` |
 | `MODEL` | var | default model, `meta/muse-ember` |
-| `ALLOWED_MODELS` | var | other models the chat may pick (comma-separated): `tencent/hy4-flash,deepseek/deepseek-v4.1-flash-1017` |
+| `ALLOWED_MODELS` | var | other models the chat may pick (comma-separated): `tencent/hy4-flash,deepseek/deepseek-v4.1-flash-1017,google-ai/gemini-4-neon,google-ai/gemini-4-carbon,google-ai/gemini-4-hydrogen,google-ai/gemini-3.8-flash,google-ai/gemini-3.5-flash-lite` |
 | `LLM_BASE_URL` | var | `https://openrouter.ai/api/v1` locally; in prod the AI Gateway URL `https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/openrouter` |
 | `USE_VECTORS` | var | `"1"` to enable semantic search; `"0"` → keyword-only (local default) |
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | vars | when both set, every request must carry a valid `Cf-Access-Jwt-Assertion` |
 | `REQUIRE_ACCESS` | var | `"1"` (default, also when missing or empty): refuse every request with 403 while the Access vars are unset. Only exactly `"0"` lets requests through unauthenticated (local dev only, from `.dev.vars` or `--var`) |
 | `ALLOWED_MODELS` | var, optional | comma-separated ids accepted for the `model` field of `/api/ask` in addition to `MODEL`. Unset/empty = only `MODEL` (default-deny; anything else → 400 `model not allowed`) |
 | `OPENROUTER_API_KEY` | secret | `.dev.vars` locally (git-ignored), `wrangler secret put` in prod — set by the owner |
+| `GOOGLE_API_KEY` | secret, optional | Google AI Studio key for `google-ai/*` models, set like `OPENROUTER_API_KEY`. Unset = those models are left out of `/api/health` `models` and an ask naming one fails with `GOOGLE_API_KEY is missing` |
+| `GOOGLE_BASE_URL` | var, optional | override of `https://generativelanguage.googleapis.com/v1beta/openai` (tests, mocks) |
 
 ## HTTP API
 
 All JSON. Errors: `{"error": "…"}` with 4xx/5xx.
 
-- `GET /api/health` → `{"ok":true,"docs":N,"chunks":N,"vectors":bool,"model":"…","models":[{"id","label","default"}],"build_date":"…"}`
+- `GET /api/health` → `{"ok":true,"docs":N,"chunks":N,"vectors":bool,"model":"…","models":[{"id","label","default","provider":"openrouter"|"google","est_usd"?}],"build_date":"…"}`
 - `GET /api/search?q=…&k=20&area=…&ertms_set=…&status=…&include_repealed=0&doc=<path>` →
   `{"query":"…","mode":"hybrid|keyword","results":[Hit]}`
 - `GET /api/doc?path=…` → doc row + `cites`, `cited_by` counts
@@ -88,8 +90,12 @@ where `file_url` = `/files/<path>#page=<page_start>` for PDFs (or `#<anchor>` fo
 
 ## Agent
 
-- OpenAI-compatible `/chat/completions` with `tools` against `LLM_BASE_URL`, model `MODEL`.
-  Headers: `Authorization: Bearer <OPENROUTER_API_KEY>`, `HTTP-Referer`, `X-Title: Railcert Ask`.
+- OpenAI-compatible `/chat/completions` with `tools`, model `MODEL` or the allowed `model` of the request.
+- Models and providers (`src/models.ts`):
+  - ids starting with `google-ai/` go to Google AI Studio (`GOOGLE_BASE_URL`, `Authorization: Bearer <GOOGLE_API_KEY>`, model id without the prefix). No `temperature` (Gemini 3+ defaults), no OpenRouter-only `usage` field or headers. `tool_calls[].extra_content` (Gemini's thought signature) is kept and sent back with the call, or Gemini rejects the next round with HTTP 400.
+  - everything else goes to OpenRouter (`LLM_BASE_URL`, `Authorization: Bearer <OPENROUTER_API_KEY>`, `HTTP-Referer`, `X-Title: Railcert Ask`, `temperature: 0.2`, `usage: {include:true}`).
+  - cost: OpenRouter reports it per call. Google does not: the Worker prices each call from the catalogue's list prices (dated, so scheduled price changes apply on their day), counting `prompt_tokens_details.cached_tokens` at the cache price and thinking tokens (`total_tokens − prompt − completion`) as output.
+  - `est_usd` in `/api/health` = one typical question at today's list price: 47k prompt tokens (60% cached) + 3.5k output, measured over the eval set. An estimate for the picker only.
 - Max 10 tool rounds, then force a final answer without tools. Hard cap on total tool-result
   characters per request (~120k) — truncate with a note.
 - Tools:

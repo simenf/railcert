@@ -4,6 +4,8 @@ export interface ToolCall {
   id: string;
   type: "function";
   function: { name: string; arguments: string };
+  /** Provider data that must be sent back with the call (Gemini: extra_content.google.thought_signature). */
+  extra_content?: unknown;
 }
 
 export interface ChatMessage {
@@ -16,7 +18,10 @@ export interface ChatMessage {
 
 export interface Usage {
   prompt_tokens: number;
+  /** Includes thinking tokens when the provider reports them separately (billed as output). */
   completion_tokens: number;
+  /** Prompt tokens served from the provider's cache (part of prompt_tokens). */
+  cached_tokens?: number;
   cost_usd?: number;
 }
 
@@ -30,6 +35,8 @@ export interface LlmResult {
 export interface LlmRequest {
   baseUrl: string;
   apiKey: string;
+  /** "google" = Google AI Studio's OpenAI-compatible endpoint: no OpenRouter-only fields, model-default temperature. */
+  dialect?: "openrouter" | "google";
   model: string;
   messages: ChatMessage[];
   tools?: unknown[];
@@ -51,7 +58,14 @@ export class LlmError extends Error {
 
 function parseUsage(u: any): Usage | null {
   if (!u || typeof u !== "object") return null;
-  const out: Usage = { prompt_tokens: Number(u.prompt_tokens) || 0, completion_tokens: Number(u.completion_tokens) || 0 };
+  const prompt = Number(u.prompt_tokens) || 0;
+  let completion = Number(u.completion_tokens) || 0;
+  // Google's compatibility layer reports thinking tokens only in total_tokens; they are billed as output.
+  const total = Number(u.total_tokens) || 0;
+  if (total > prompt + completion) completion = total - prompt;
+  const out: Usage = { prompt_tokens: prompt, completion_tokens: completion };
+  const cached = Number(u.prompt_tokens_details?.cached_tokens ?? u.cached_tokens) || 0;
+  if (cached > 0) out.cached_tokens = cached;
   const cost = u.cost ?? u.total_cost;
   if (cost != null && Number.isFinite(Number(cost))) out.cost_usd = Number(cost);
   return out;
@@ -78,14 +92,17 @@ export async function chat(req: LlmRequest): Promise<LlmResult> {
   req.signal?.addEventListener("abort", onOuterAbort);
   arm();
   try {
+    const google = req.dialect === "google";
     const body: Record<string, unknown> = {
       model: req.model,
       messages: req.messages,
       stream: true,
       stream_options: { include_usage: true },
-      usage: { include: true },
-      temperature: 0.2,
     };
+    if (!google) {
+      body.usage = { include: true }; // OpenRouter: report cost
+      body.temperature = 0.2; // Gemini 3+ is tuned for its default (1.0) and can loop at low values
+    }
     if (req.maxTokens) body.max_tokens = req.maxTokens;
     if (req.tools?.length) {
       body.tools = req.tools;
@@ -99,8 +116,7 @@ export async function chat(req: LlmRequest): Promise<LlmResult> {
           "Content-Type": "application/json",
           Accept: "text/event-stream, application/json",
           Authorization: `Bearer ${req.apiKey}`,
-          "HTTP-Referer": req.referer ?? "https://railcert-ask.local",
-          "X-Title": "Railcert Ask",
+          ...(google ? {} : { "HTTP-Referer": req.referer ?? "https://railcert-ask.local", "X-Title": "Railcert Ask" }),
         },
         body: JSON.stringify(body),
         signal: ctl.signal,
@@ -121,11 +137,15 @@ export async function chat(req: LlmRequest): Promise<LlmResult> {
       if (b?.error) throw new LlmError(errMessage(b, res.status));
       const msg = b?.choices?.[0]?.message ?? {};
       const content = typeof msg.content === "string" ? msg.content : "";
-      const tool_calls: ToolCall[] = (msg.tool_calls ?? []).map((t: any, i: number) => ({
-        id: t.id || `call_${i}`,
-        type: "function",
-        function: { name: t.function?.name ?? "", arguments: t.function?.arguments ?? "{}" },
-      }));
+      const tool_calls: ToolCall[] = (msg.tool_calls ?? []).map((t: any, i: number) => {
+        const c: ToolCall = {
+          id: t.id || `call_${i}`,
+          type: "function",
+          function: { name: t.function?.name ?? "", arguments: t.function?.arguments ?? "{}" },
+        };
+        if (t.extra_content != null) c.extra_content = t.extra_content;
+        return c;
+      });
       if (tool_calls.length) req.onToolCall?.();
       if (content) req.onContent?.(content);
       return { content, tool_calls, finish_reason: b?.choices?.[0]?.finish_reason ?? null, usage: parseUsage(b?.usage) };
@@ -173,6 +193,7 @@ async function readStream(res: Response, req: LlmRequest, arm: () => void, timed
         req.onToolCall?.();
       }
       if (tc.id) c.id = tc.id;
+      if (tc.extra_content != null) c.extra_content = tc.extra_content;
       if (tc.function?.name) c.function.name += tc.function.name;
       if (tc.function?.arguments) c.function.arguments += tc.function.arguments;
     }

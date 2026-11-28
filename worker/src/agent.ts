@@ -1,5 +1,6 @@
 /** POST /api/ask: tool-calling agent loop streamed as SSE (events: step, token, done, error). */
-import { type Env, DEFAULT_LLM_BASE_URL, DEFAULT_MODEL } from "./env";
+import { type Env, DEFAULT_MODEL } from "./env";
+import { costOf, resolveModel } from "./models";
 import { getDocs } from "./docs";
 import { HttpError } from "./http";
 import { type ChatMessage, type Usage, LlmError, chat } from "./llm";
@@ -77,9 +78,10 @@ function addUsage(total: Usage, u: Usage | null) {
 }
 
 export async function runAgent(env: Env, history: ChatMessage[], model: string, emit: Emit, signal?: AbortSignal): Promise<void> {
-  const apiKey = env.OPENROUTER_API_KEY;
+  const target = resolveModel(env, model);
+  const apiKey = target.apiKey;
   if (!apiKey) {
-    emit("error", { message: "The language model is not configured (OPENROUTER_API_KEY is missing)." });
+    emit("error", { message: `The language model is not configured (${target.keyName} is missing).` });
     return;
   }
   const started = Date.now();
@@ -116,9 +118,10 @@ export async function runAgent(env: Env, history: ChatMessage[], model: string, 
     let live = false;
     let sawTool = false;
     const result = await chat({
-      baseUrl: env.LLM_BASE_URL || DEFAULT_LLM_BASE_URL,
+      baseUrl: target.baseUrl,
       apiKey,
-      model,
+      model: target.model,
+      dialect: target.provider,
       messages,
       tools: TOOL_SCHEMAS as unknown as unknown[],
       toolChoice: forceFinal ? "none" : "auto",
@@ -139,6 +142,11 @@ export async function runAgent(env: Env, history: ChatMessage[], model: string, 
         }
       },
     });
+    if (result.usage && result.usage.cost_usd == null) {
+      // Google does not report cost: price the call from the catalogue (models.ts)
+      const c = costOf(model, { prompt: result.usage.prompt_tokens, completion: result.usage.completion_tokens, cached: result.usage.cached_tokens });
+      if (c != null) result.usage.cost_usd = c;
+    }
     addUsage(usage, result.usage);
 
     const calls = forceFinal ? [] : result.tool_calls.slice(0, MAX_TOOL_CALLS_PER_ROUND);

@@ -46,7 +46,7 @@
 
   "vars": {
     "MODEL": "meta/muse-ember",
-    "ALLOWED_MODELS": "tencent/hy4-flash,deepseek/deepseek-v4.1-flash-1017",
+    "ALLOWED_MODELS": "tencent/hy4-flash,deepseek/deepseek-v4.1-flash-1017,google-ai/gemini-4-neon,google-ai/gemini-4-carbon,google-ai/gemini-4-hydrogen,google-ai/gemini-3.8-flash,google-ai/gemini-3.5-flash-lite",
     "LLM_BASE_URL": "https://openrouter.ai/api/v1",
     "USE_VECTORS": "0",
     "ACCESS_TEAM_DOMAIN": "",
@@ -55,6 +55,7 @@
     "REQUIRE_ACCESS": "1"
   },
   // OPENROUTER_API_KEY: `.dev.vars` locally (git-ignored), `wrangler secret put OPENROUTER_API_KEY --env production` in prod.
+  // GOOGLE_API_KEY (optional, for google-ai/* models): same way; without it those models are hidden from the picker.
 
   "env": {
     "production": {
@@ -77,7 +78,7 @@
       "ai": { "binding": "AI" },
       "vars": {
         "MODEL": "meta/muse-ember",
-        "ALLOWED_MODELS": "tencent/hy4-flash,deepseek/deepseek-v4.1-flash-1017",
+        "ALLOWED_MODELS": "tencent/hy4-flash,deepseek/deepseek-v4.1-flash-1017,google-ai/gemini-4-neon,google-ai/gemini-4-carbon,google-ai/gemini-4-hydrogen,google-ai/gemini-3.8-flash,google-ai/gemini-3.5-flash-lite",
         // OWNER: AI Gateway URL, e.g. https://gateway.ai.cloudflare.com/v1/<account_id>/<gateway>/openrouter
         "LLM_BASE_URL": "https://openrouter.ai/api/v1",
         "USE_VECTORS": "1",
