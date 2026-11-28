@@ -60,11 +60,48 @@ describe("modelChoices", () => {
     const { modelChoices } = await import("../src/env");
     const r = modelChoices({ MODEL: "meta/muse-ember", ALLOWED_MODELS: " tencent/hy4-flash, meta/muse-ember ,deepseek/deepseek-v4.1-flash-1017," });
     expect(r.map((m) => m.id)).toEqual(["meta/muse-ember", "tencent/hy4-flash", "deepseek/deepseek-v4.1-flash-1017"]);
-    expect(r[0]).toEqual({ id: "meta/muse-ember", label: "Meta Muse Ember", default: true });
+    expect(r[0]).toMatchObject({ id: "meta/muse-ember", label: "Meta Muse Ember", default: true, provider: "openrouter" });
+    expect(r[0].est_usd).toBeGreaterThan(0.001);
+    expect(r[0].est_usd).toBeLessThan(0.01);
     expect(r.filter((m) => m.default)).toHaveLength(1);
   });
   it("falls back to the built-in default with no config", async () => {
     const { modelChoices, DEFAULT_MODEL } = await import("../src/env");
-    expect(modelChoices({})).toEqual([{ id: DEFAULT_MODEL, label: "Meta Muse Ember", default: true }]);
+    expect(modelChoices({})).toMatchObject([{ id: DEFAULT_MODEL, label: "Meta Muse Ember", default: true }]);
+  });
+  it("hides Google AI Studio models until GOOGLE_API_KEY is set", async () => {
+    const { modelChoices } = await import("../src/env");
+    const cfg = { MODEL: "meta/muse-ember", ALLOWED_MODELS: "google-ai/gemini-4-carbon,tencent/hy4-flash" };
+    expect(modelChoices(cfg).map((m) => m.id)).toEqual(["meta/muse-ember", "tencent/hy4-flash"]);
+    const withKey = modelChoices({ ...cfg, GOOGLE_API_KEY: "g" });
+    expect(withKey.map((m) => m.id)).toEqual(["meta/muse-ember", "google-ai/gemini-4-carbon", "tencent/hy4-flash"]);
+    expect(withKey[1]).toMatchObject({ label: "Gemini 4 Carbon", provider: "google" });
+  });
+});
+
+describe("model catalogue", () => {
+  it("routes google-ai/ ids to Google AI Studio and the rest to OpenRouter", async () => {
+    const { resolveModel } = await import("../src/models");
+    const env = { OPENROUTER_API_KEY: "o", GOOGLE_API_KEY: "g", LLM_BASE_URL: "https://or.test/v1" };
+    expect(resolveModel(env, "google-ai/gemini-4-neon")).toEqual({
+      provider: "google",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      apiKey: "g",
+      keyName: "GOOGLE_API_KEY",
+      model: "gemini-4-neon",
+    });
+    expect(resolveModel(env, "meta/muse-ember")).toMatchObject({ provider: "openrouter", baseUrl: "https://or.test/v1", apiKey: "o", model: "meta/muse-ember" });
+  });
+  it("applies dated price changes on their day", async () => {
+    const { priceAt } = await import("../src/models");
+    expect(priceAt("google-ai/gemini-4-carbon", "2026-11-30")).toMatchObject({ in: 2, out: 10 });
+    expect(priceAt("google-ai/gemini-4-carbon", "2026-12-01")).toMatchObject({ in: 4, out: 20 });
+    expect(priceAt("unknown/model")).toBeUndefined();
+  });
+  it("prices cached prompt tokens at the cache rate", async () => {
+    const { costOf } = await import("../src/models");
+    // 1M prompt (400k cached) + 100k out on Gemini 4 Neon: 0.6*3 + 0.4*0.15 + 0.1*15
+    expect(costOf("google-ai/gemini-4-neon", { prompt: 1e6, completion: 1e5, cached: 4e5 })).toBeCloseTo(1.8 + 0.06 + 1.5, 6);
+    expect(costOf("nope", { prompt: 1, completion: 1 })).toBeUndefined();
   });
 });

@@ -289,6 +289,57 @@ describe("/api/ask", () => {
     expect(bodies[2].messages.at(-1).content).toMatch(/last message was empty/);
   });
 
+  it("sends google-ai/ models to Google AI Studio, keeps thought signatures and prices the usage", async () => {
+    const calls: { url: string; auth: string | null; body: any; headers: Headers }[] = [];
+    const sig = { google: { thought_signature: "sig-abc" } };
+    vi.stubGlobal("fetch", async (i: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      const headers = new Headers(init?.headers);
+      calls.push({ url: String(i), auth: headers.get("Authorization"), body, headers });
+      if (calls.length === 1)
+        return Response.json({
+          choices: [{ message: { content: null, tool_calls: [{ id: "t1", type: "function", function: { name: "read", arguments: '{"chunk_id":401}' }, extra_content: sig }] } }],
+          usage: { prompt_tokens: 10000, completion_tokens: 100, total_tokens: 10600, prompt_tokens_details: { cached_tokens: 4000 } },
+        });
+      return Response.json({ choices: [{ message: { content: "Gemini says [c:401]." } }], usage: { prompt_tokens: 20000, completion_tokens: 400, total_tokens: 20400 } });
+    });
+    const { res } = await call(
+      "/api/ask",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: [{ role: "user", content: "Hva sier § 3-1?" }], model: "google-ai/gemini-4-neon" }) },
+      { OPENROUTER_API_KEY: "or-key", GOOGLE_API_KEY: "g-key", ALLOWED_MODELS: "google-ai/gemini-4-neon" },
+    );
+    const events = parseSse(await res.text());
+    const done = events.find((e) => e.ev === "done")!.data;
+    expect(done.answer).toBe("Gemini says [1].");
+    expect(done.model).toBe("google-ai/gemini-4-neon");
+    expect(calls[0].url).toBe("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+    expect(calls[0].auth).toBe("Bearer g-key");
+    expect(calls[0].body.model).toBe("gemini-4-neon");
+    expect(calls[0].body.temperature).toBeUndefined();
+    expect(calls[0].body.usage).toBeUndefined();
+    expect(calls[0].headers.get("X-Title")).toBeNull();
+    // the thought signature goes back with the tool call it came with
+    const echoed = calls[1].body.messages.find((m: any) => m.role === "assistant" && m.tool_calls);
+    expect(echoed.tool_calls[0].extra_content).toEqual(sig);
+    // thinking tokens (total - prompt - completion = 500) count as output: 600 + 400 completion
+    expect(done.usage).toMatchObject({ prompt_tokens: 30000, completion_tokens: 1000 });
+    // (6000*3 + 4000*0.15 + 20000*3 + 1000*15) / 1e6
+    expect(done.usage.cost_usd).toBeCloseTo((6000 * 3 + 4000 * 0.15 + 20000 * 3 + 1000 * 15) / 1e6, 6);
+  });
+
+  it("explains a missing GOOGLE_API_KEY", async () => {
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("must not call the provider");
+    });
+    const { res } = await call(
+      "/api/ask",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: [{ role: "user", content: "hi" }], model: "google-ai/gemini-4-carbon" }) },
+      { OPENROUTER_API_KEY: "k", ALLOWED_MODELS: "google-ai/gemini-4-carbon" },
+    );
+    const events = parseSse(await res.text());
+    expect(events.find((e) => e.ev === "error")!.data.message).toMatch(/GOOGLE_API_KEY is missing/);
+  });
+
   it("gives up with an error after one empty retry", async () => {
     let n = 0;
     vi.stubGlobal("fetch", async () => {

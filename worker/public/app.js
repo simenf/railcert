@@ -673,9 +673,14 @@ function fillModels(list,def){
   modelNames={};for(const m of list)modelNames[m.id]=m.label||m.id;
   let saved='';try{saved=localStorage.getItem(LSMODEL)||'';}catch(e){}
   if(!list.some(m=>m.id===saved))saved=(list.find(m=>m.default)||list[0]||{}).id||'';
-  sel.innerHTML=list.map(m=>'<option value="'+esc(m.id)+'">'+esc((m.label||m.id)+(m.default?' (default)':''))+'</option>').join('');
+  const opt=m=>'<option value="'+esc(m.id)+'"'+(m.est_usd!=null?' title="Estimated cost of a typical question at list price; the real cost is shown under each answer"':'')+'>'+esc((m.label||m.id)+(m.default?' (default)':'')+(m.est_usd!=null?' · '+fmtEst(m.est_usd):''))+'</option>';
+  const groups=[['openrouter','OpenRouter'],['google','Google AI Studio']];
+  const multi=new Set(list.map(m=>m.provider||'openrouter')).size>1;
+  sel.innerHTML=multi?groups.map(([k,name])=>{const ms=list.filter(m=>(m.provider||'openrouter')===k);return ms.length?'<optgroup label="'+name+'">'+ms.map(opt).join('')+'</optgroup>':'';}).join(''):list.map(opt).join('');
   sel.value=saved;sel.closest('.mpick').hidden=list.length<2;
 }
+/** "≈ $0.15 / question", "≈ $0.004 / question"; below a tenth of a cent "< $0.001". */
+function fmtEst(u){return (u<0.0005?'< $0.001':'≈ $'+(u<0.1?u.toFixed(3):u.toFixed(2)))+' / question';}
 function modelSel(){const sel=$('#model');return sel&&sel.value?sel.value:'';}
 document.addEventListener('change',e=>{if(e.target&&e.target.id==='model'){try{localStorage.setItem(LSMODEL,e.target.value);}catch(err){}}});
 
