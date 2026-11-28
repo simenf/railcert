@@ -284,8 +284,8 @@ describe("/api/ask", () => {
     expect(events.find((e) => e.ev === "done")!.data.answer).toBe("Second try from [1].");
     expect(bodies).toHaveLength(3);
     expect(bodies[2].tool_choice).toBe("none");
-    expect(bodies[2].max_tokens).toBe(32000);
-    expect(bodies[1].max_tokens).toBe(16000);
+    expect(bodies[2].max_tokens).toBe(64000);
+    expect(bodies[1].max_tokens).toBe(32000);
     expect(bodies[2].messages.at(-1).content).toMatch(/last message was empty/);
   });
 

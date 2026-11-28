@@ -96,6 +96,7 @@ where `file_url` = `/files/<path>#page=<page_start>` for PDFs (or `#<anchor>` fo
   - everything else goes to OpenRouter (`LLM_BASE_URL`, `Authorization: Bearer <OPENROUTER_API_KEY>`, `HTTP-Referer`, `X-Title: Railcert Ask`, `temperature: 0.2`, `usage: {include:true}`).
   - cost: OpenRouter reports it per call. Google does not: the Worker prices each call from the catalogue's list prices (dated, so scheduled price changes apply on their day), counting `prompt_tokens_details.cached_tokens` at the cache price and thinking tokens (`total_tokens − prompt − completion`) as output.
   - `est_usd` in `/api/health` = one typical question at today's list price: 47k prompt tokens (60% cached) + 3.5k output, measured over the eval set. An estimate for the picker only.
+- Per model call: `max_tokens` 32000 (64000 on the one empty-answer retry); give up when the provider sends nothing for 180 s. After 240 s in total, the next round is forced to answer.
 - Max 10 tool rounds, then force a final answer without tools. Hard cap on total tool-result
   characters per request (~120k) — truncate with a note.
 - Tools:
