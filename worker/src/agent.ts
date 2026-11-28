@@ -15,7 +15,7 @@ const MAX_HISTORY = 12;
 const MAX_MSG_CHARS = 8_000;
 const MAX_HISTORY_CHARS = 40_000;
 const MAX_TOOL_CALLS_PER_ROUND = 6;
-const DEADLINE_MS = 150_000;
+const DEADLINE_MS = 240_000;
 /** Content of a round is shown live only after this many characters without a tool call. */
 const LIVE_THRESHOLD = 160;
 
@@ -57,7 +57,10 @@ type Emit = (event: string, data: unknown) => void;
 /** How many times to re-ask when the model ends with an empty answer. */
 const MAX_EMPTY_RETRIES = 1;
 /** Output-token allowance for the empty-answer retry. */
-const RETRY_MAX_TOKENS = 16000;
+const RETRY_MAX_TOKENS = 32000;
+/** Output-token allowance per model call. Generous so reasoning models have room to think and still answer;
+ * it is a cap, not a charge: only tokens actually generated are billed. */
+const MAX_TOKENS = 16000;
 const EMPTY_RETRY_NUDGE =
   "Your last message was empty. Write your final answer to the user's question now, using only the sources you have already retrieved, following all the answer rules (direct answer first, [c:id] citations, the FOLLOWUPS line). If the library does not contain the answer, say so.";
 
@@ -122,7 +125,7 @@ export async function runAgent(env: Env, history: ChatMessage[], model: string, 
       referer: env.APP_URL,
       // Reasoning models can spend the whole allowance on hidden reasoning and return no text
       // (finish_reason "length"); the empty-answer retry gets a much larger allowance.
-      maxTokens: retryFinal ? RETRY_MAX_TOKENS : 4000,
+      maxTokens: retryFinal ? RETRY_MAX_TOKENS : MAX_TOKENS,
       signal,
       onToolCall: () => {
         sawTool = true;
