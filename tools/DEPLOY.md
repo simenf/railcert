@@ -41,7 +41,7 @@ The ERATV register and the other ERA knowledge graphs are mirrored separately ea
 N-Triples into R2, loads query-shaped tables into D1 for the public data API (`data-api/`, served at
 `data.rail.simenf.com`), writes the ERATV snapshot `online/data/eratv.json.gz` that the ERATV tab loads,
 rebuilds both map editions and commits only when something changed. See `data-api/README.md` for the
-one-time Cloudflare setup. GitHub runs scheduled workflows from the default branch only.
+one-time Cloudflare setup and `docs/era-data/README.md` for the architecture. GitHub runs scheduled workflows from the default branch only.
 
 ## Alternatives
 - **Drag and drop**: Workers & Pages → Create → Pages → *Upload assets* → drop the `online` folder.

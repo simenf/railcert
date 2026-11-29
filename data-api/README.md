@@ -4,6 +4,8 @@ A read-only Cloudflare Worker at **https://data.rail.simenf.com** that serves ou
 knowledge graphs. The ERATV tab of the reference map uses it for ERADIS certificate links and the "where it can
 run" check; everything else in that tab works from the snapshot embedded in / served next to the map.
 
+Architecture diagrams, the data model and the full database description: **[docs/era-data](../docs/era-data/README.md)**.
+
 ## How the data gets here
 
 `.github/workflows/era-mirror.yml` runs `tools/era_mirror.py` every night:
@@ -17,12 +19,12 @@ run" check; everything else in that tab works from the snapshot embedded in / se
 | Repository | Size (Nov 2026) | Refreshed | Projected into D1 |
 |---|---|---|---|
 | ERATV-KG | 0.9 M triples | nightly | `eratv_*` |
-| ERA-Onto | 0.7 M | nightly | labels for everything |
+| ERA-Onto | 1.7 M (production) | nightly | labels for everything |
 | VKM-KG | 1.2 M | nightly | `vkm` |
-| era-lex | 0.2 M | nightly | raw dump only |
-| OCR-KG | 43 k | nightly | raw dump only |
+| era-lex | 0.1 M (production) | nightly | raw dump only |
+| OCR-KG | 0.3 M (production) | nightly | raw dump only |
 | ERADIS-KG | 16 M | Sundays | `eradis_docs` |
-| rinf-plus | 24 M | Sundays | `rinf_sol` |
+| rinf-plus | 42.9 M (production) | Sundays | `rinf_sol` |
 
 `EVR-KG` and `RINF-KG-2025` exist on ERA's server but are not publicly readable, so they are not mirrored.
 The schema is generated from `tools/era_kg/tables.py` into `schema.sql`; don't edit it by hand.
