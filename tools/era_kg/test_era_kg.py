@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from era_kg import eratv, ntriples, snapshot  # noqa: E402
+from era_kg import eratv, eratv_site, ntriples, snapshot  # noqa: E402
 from era_kg.labels import Labels, concept_key, humanize  # noqa: E402
 from era_kg.tables import cert_candidates, norm_ident  # noqa: E402
 
@@ -80,6 +80,27 @@ class Helpers(unittest.TestCase):
         self.assertIn("08931SB2021RSTDEEN17483", c)
         self.assertIn("08934SD2021RSTDEEN17493", c)
         self.assertEqual(cert_candidates("N/A"), [])
+
+
+class WebsiteSupplement(unittest.TestCase):
+    PAGE = """<p class="Matches">Total number of items: <strong>2</strong></p><table><tbody>
+    <tr class="Even"><td><a href="/Eratv/Home/View/13-154-0001-8-001" target="_blank">13-154-0001-8-001</a></td>
+      <td>DK5920200006</td><td>DSB IC3</td><td>Active (Denmark)</td><td>2022-02-22</td></tr>
+    <tr class="Hover"><td><a href="/Eratv/Home/View/11-001-0004-7-001-001">11-001-0004-7-001-001</a></td>
+      <td>EU8020230001</td><td>Euro 4000 &amp; co</td><td>Valid (European Union)</td><td>2026-01-02</td></tr>
+    </tbody></table>"""
+
+    def test_parse_and_merge(self):
+        rows, total = eratv_site.parse_list(self.PAGE, "Directive (EU) 2016/797")
+        self.assertEqual((len(rows), total), (2, 2))
+        self.assertEqual(rows[1]["name"], "Euro 4000 & co")
+        self.assertEqual(rows[1]["areas"], ["European Union"])
+        proj = {"regs": [{"id": "13-154-0001-8-001-DNK", "ver": "13-154-0001-8-001", "name": "MFA-FF-MFB"}]}
+        counts = eratv_site.merge(proj, {"records": rows}, {"European Union": "EU", "Denmark": "DNK"})
+        self.assertEqual(counts, {"named": 1, "added": 1})
+        kg, stub = proj["regs"][1], proj["regs"][0]
+        self.assertEqual((kg["name"], kg["kgName"]), ("DSB IC3", "MFA-FF-MFB"))
+        self.assertEqual((stub["src"], stub["ms"], stub["status"], stub["type"]), ("site", "EU", "Valid", "11-001-0004-7"))
 
 
 class Projection(unittest.TestCase):

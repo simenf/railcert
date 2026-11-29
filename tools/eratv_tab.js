@@ -6,8 +6,9 @@ const ER_PAGE=200,ER_MAX_CMP=12,erColl=new Intl.Collator(undefined,{numeric:true
 const erHay=new Map();
 const $er=id=>document.getElementById(id);
 const erShowId=id=>{try{return decodeURIComponent(id);}catch(e){return id;}};
+const erSiteUrl=r=>'https://eratv.era.europa.eu/Eratv/Home/View/'+encodeURIComponent(r.ver);
 const erText=i=>typeof i==='number'?(i>=0?(ER.texts[i]||''):''):(i||'');
-const ER_FACETS=[['sub','Category',r=>[r.sub||r.cat].filter(Boolean)],['mfr','Manufacturer',r=>r.mfr],['p:energySupplySystem','Energy supply'],['p:gaugingProfile','Gauging'],['p:wheelSetGaugeTransformationMethod','Track gauge'],['p:etcsEquipmentOnBoardLevel','ETCS on-board'],['p:etcsBaseline','ETCS baseline'],['p:protectionLegacySystem','Class B train protection'],['p:trainDetectionSystemType','Train detection'],['p:maximumDesignSpeed','Max design speed (km/h)']];
+const ER_FACETS=[['src','Data source',r=>[r.src==='site'?'ERATV website only':'Knowledge graph']],['sub','Category',r=>[r.sub||r.cat].filter(Boolean)],['mfr','Manufacturer',r=>r.mfr],['p:energySupplySystem','Energy supply'],['p:gaugingProfile','Gauging'],['p:wheelSetGaugeTransformationMethod','Track gauge'],['p:etcsEquipmentOnBoardLevel','ETCS on-board'],['p:etcsBaseline','ETCS baseline'],['p:protectionLegacySystem','Class B train protection'],['p:trainDetectionSystemType','Train detection'],['p:maximumDesignSpeed','Max design speed (km/h)']];
 function erValues(r,k){if(k.startsWith('p:')){const key=k.slice(2),out=[...(r.p[key]||[])];for(const [,vals] of (r.cp[key]||[]))for(const v of vals)if(!out.includes(v))out.push(v);return out;}const f=ER_FACETS.find(x=>x[0]===k);return f&&f[2]?f[2](r):[];}
 function erFacetLabel(k){const f=ER_FACETS.find(x=>x[0]===k);if(f)return f[1];const p=erParams.get(k.slice(2));return p?p.l:k;}
 async function erFetchSnapshot(){
@@ -50,7 +51,7 @@ function erRender(){clearTimeout(erTimer);if(!ER)return;const q=$er('er-q').valu
  $er('er-empty').hidden=erRows.length>0;erBody().innerHTML='';erRendered=0;$er('er-list').scrollTop=0;erMore();erRenderChips();if(!$er('er-facets').hidden)erRenderFacets(rows);}
 const erBody=()=>$er('er-table').tBodies[0];
 const erStatus=s=>s?`<span class="er-st ${esc(s.split(/[ ,]/)[0])}">${esc(s)}</span>`:'';
-function erRowHtml(x){if(erLevel==='reg'){const on=erCmp.includes(x.id);return `<tr data-id="${esc(x.id)}" class="${erSel===x?'sel':''}"><td class="cb"><input type="checkbox" data-cmp="${esc(x.id)}" ${on?'checked':''} aria-label="Add ${esc(erShowId(x.id))} to comparison"></td><td class="id">${esc(erShowId(x.id))}</td><td>${esc(x.name)}</td><td title="${esc(x.msName)}">${esc(x.ms)}</td><td>${erStatus(x.status)}</td><td class="ein">${esc(x.ein)}</td><td class="n">${esc(x.modified)}</td></tr>`;}
+function erRowHtml(x){if(erLevel==='reg'){const on=erCmp.includes(x.id);return `<tr data-id="${esc(x.id)}" class="${erSel===x?'sel':''}"><td class="cb"><input type="checkbox" data-cmp="${esc(x.id)}" ${on?'checked':''} aria-label="Add ${esc(erShowId(x.id))} to comparison"></td><td class="id">${esc(erShowId(x.id))}</td><td>${esc(x.name)}${x.src==='site'?' <span class="er-ms" title="Only on the ERATV website; not yet in ERA\'s knowledge graph">website only</span>':''}</td><td title="${esc(x.msName)}">${esc(x.ms)}</td><td>${erStatus(x.status)}</td><td class="ein">${esc(x.ein)}</td><td class="n">${esc(x.modified)}</td></tr>`;}
  const first=x.rows[0],sel=erSel&&x.rows.includes(erSel);const msl=x.msl.map(m=>`<span class="er-ms">${esc(m)}</span>`).join('');
  return erLevel==='ver'?`<tr data-id="${esc(first.id)}" class="${sel?'sel':''}"><td class="id">${esc(x.key)}</td><td>${esc(x.name)}</td><td>${msl}</td><td>${erStatus(x.status)}</td><td class="n">${esc(x.modified)}</td></tr>`
   :`<tr data-id="${esc(first.id)}" class="${sel?'sel':''}"><td class="id">${esc(x.key)}</td><td>${esc(x.name)}</td><td class="n">${x.nver}</td><td>${msl}</td><td class="n">${esc(x.modified)}</td></tr>`;}
@@ -85,6 +86,8 @@ const ER_TABS=[['over','Overview'],['params','Parameters'],['hist','Authorisatio
 function erDetail(r){const el=$er('er-detail');const prev=erPrevVersion(r),sibs=(erByVer.get(r.ver)||[]);
  const counts={params:Object.keys(r.p).length+Object.keys(r.cp).length,hist:r.hist.length,restr:r.restr.length,certs:r.certs.length};
  let h=`<div class="er-head"><div><div class="kick">ERATV REGISTRATION · ${esc(r.msName||r.ms)}</div><h2>${esc(r.name||r.ver)}</h2><div class="meta"><code>${esc(erShowId(r.id))}</code> · type ${esc(r.type)} · version ${esc(r.ver.slice(r.type.length+1)||r.ver)}</div></div>${erStatus(r.status)}</div>`;
+ h+=`<a class="open" href="${esc(erSiteUrl(r))}" target="_blank" rel="noopener">Open on the ERATV website ↗</a>`;
+ if(r.src==='site')h+=`<div class="er-warn">Listed on the ERATV website but not yet in ERA's knowledge graph, so only the public list data is shown (name, EIN, status, last update). The full entry is on the ERATV website.</div>`;
  h+=`<div class="er-actions"><button type="button" class="er-btn" data-act="cmp" aria-pressed="${erCmp.includes(r.id)}">${erCmp.includes(r.id)?'✓ In comparison':'Add to compare'}</button>`;
  if(sibs.length>1)h+=`<button type="button" class="er-btn" data-act="cmp-ms">Compare ${sibs.length} member states</button>`;
  if(prev)h+=`<button type="button" class="er-btn" data-act="cmp-prev" data-prev="${esc(prev.id)}">Compare with previous version</button>`;
@@ -98,7 +101,7 @@ function erTabBody(r){const b=$er('er-tabbody');if(!b)return;
  else if(erTab==='restr')b.innerHTML=erRestrictions(r);
  else if(erTab==='certs')erCerts(r,b);
  else if(erTab==='route')erRoute(r,b);}
-function erOverview(r){const f=[['Vehicle type',r.name],['Alternative names',r.alt.join('; ')],['Platform',r.platform],['Category',[r.cat,r.sub].filter(Boolean).join(' · ')],['Manufacturer',r.mfr.join('; ')],['Member state',`${r.msName} (${r.ms})`],['Authorisation status',r.status],['Authorisation (EIN)',r.ein],['Type registration',[r.method,r.kind].filter(Boolean).join(' · ')],['Area of use',r.area.join('; ')],['Valid from',r.valid],['Issued',r.issued],['Last modified',r.modified],['Authorisation holder',r.holder],['Configurations',r.cfgs.join(' · ')],['Checked against',r.req.map(erEli).join('<br>')]].filter(x=>x[1]);
+function erOverview(r){const f=[['Vehicle type',r.name],['Name in the knowledge graph',r.kgName],['Status on the ERATV website',r.site?`${r.site.status} · updated ${r.site.updated}`:''],['Registration regime',r.site?.regime],['Alternative names',r.alt.join('; ')],['Platform',r.platform],['Category',[r.cat,r.sub].filter(Boolean).join(' · ')],['Manufacturer',r.mfr.join('; ')],['Member state',`${r.msName} (${r.ms})`],['Authorisation status',r.status],['Authorisation (EIN)',r.ein],['Type registration',[r.method,r.kind].filter(Boolean).join(' · ')],['Area of use',r.area.join('; ')],['Valid from',r.valid],['Issued',r.issued],['Last modified',r.modified],['Authorisation holder',r.holder],['Configurations',r.cfgs.join(' · ')],['Checked against',r.req.map(erEli).join('<br>')]].filter(x=>x[1]);
  let h=`<dl class="eratv-fields">${f.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${k==='Checked against'?v:esc(v)}</dd>`).join('')}</dl>`;
  const note=erText(r.note);if(note)h+=`<h3 class="eratv-section">Authorisation note</h3><div class="er-restr plain">${esc(note)}</div>`;
  return h+erFamily(r);}
@@ -110,7 +113,7 @@ function erFamily(r){const vers=[...new Set((erByType.get(r.type)||[]).map(x=>x.
 function erFmtVals(p,vals){const u=p&&p.u?`<span class="u">${esc(p.u)}</span>`:'';return vals.map(v=>esc(v)+(u&&/^-?[\d.]+$/.test(v)?u:'')).join('<br>');}
 function erParamRows(r){const keys=new Set([...Object.keys(r.p),...Object.keys(r.cp)]);return erPOrder.filter(p=>keys.has(p.k));}
 function erParamTable(r,q){let h='<div class="er-pt">',sec='';const rows=erParamRows(r).filter(p=>!q||(p.l+' '+p.i+' '+p.k).toLowerCase().includes(q));
- if(!rows.length)return h+'<div class="er-note">No parameters match.</div></div>';
+ if(!rows.length)return h+`<div class="er-note">${erSel&&erSel.src==='site'?'No parameters: this version is not in ERA\'s knowledge graph yet. See the ERATV website.':'No parameters match.'}</div></div>`;
  for(const p of rows){if(p.s!==sec){if(sec)h+='</table>';sec=p.s;h+=`<h3 class="eratv-section">${esc(sec)}</h3><table class="er-ptable">`;}
   let v=r.p[p.k]?erFmtVals(p,r.p[p.k]):'';for(const [cfg,vals] of (r.cp[p.k]||[]))v+=`${v?'<br>':''}<span class="cfg">${esc(cfg)}</span>${erFmtVals(p,vals)}`;
   h+=`<tr><td class="ix">${esc(p.i)}</td><td title="${esc(p.c)}">${esc(p.l)}</td><td class="v">${v}</td></tr>`;}

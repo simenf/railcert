@@ -27,11 +27,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
-from era_kg import config, dump, eradis, eratv, rinf, snapshot, tables, vkm  # noqa: E402
+from era_kg import config, dump, eradis, eratv, eratv_site, rinf, snapshot, tables, vkm  # noqa: E402
 from era_kg.d1 import SqlFile, lit  # noqa: E402
 from era_kg.labels import Labels  # noqa: E402
 
 SNAPSHOT = os.path.join(HERE, "data", "eratv.json.gz")
+SITE = os.path.join(HERE, "data", "eratv_site.json.gz")  # live ERATV website list (names, versions not in the graph)
 ONLINE_SNAPSHOT = os.path.join(ROOT, "99_Reference_Map", "online", "data", "eratv.json.gz")
 D1_DATABASE = os.environ.get("ERA_D1_DATABASE", "railcert-era")
 R2_BUCKET = os.environ.get("ERA_R2_BUCKET", "railcert-era-mirror")
@@ -82,6 +83,14 @@ def cmd_dump(args):
         st["path"] = os.path.relpath(st["path"], args.work)
         m["repos"][repo] = st
         print(f"  {st['triples']:,} triples · {st['bytes'] / 1e6:.1f} MB gz · {st['seconds']} s", flush=True)
+    if not args.repos or "ERATV-KG" in args.repos.split(","):
+        print("Fetching the ERATV website list …", flush=True)
+        try:
+            site = eratv_site.fetch()
+            eratv_site.save(site, SITE)
+            print(f"  {len(site['records']):,} type versions", flush=True)
+        except Exception as exc:  # the website is a supplement; keep the previous copy
+            print(f"  Warning: ERATV website list not refreshed ({exc}); keeping {os.path.relpath(SITE, ROOT)}", flush=True)
     m["endpoint"] = {r: config.endpoint(r) for r in config.REPOSITORIES}
     save_manifest(args.work, m)
     if "ERATV-KG" in failed or "ERA-Onto" in failed:
@@ -93,7 +102,7 @@ def cmd_dump(args):
 def _previous_count():
     try:
         with gzip.open(SNAPSHOT, "rt", encoding="utf-8") as f:
-            return len(json.load(f).get("regs", []))
+            return sum(1 for r in json.load(f).get("regs", []) if r.get("src") != "site")
     except (OSError, ValueError):
         return 0
 
@@ -116,12 +125,18 @@ def cmd_build(args):
         if n == 0 or (prev and n < prev * MIN_SHARE):
             raise SystemExit(f"ERATV projection has {n} registrations (previous {prev}); keeping the previous snapshot.")
         st = m["repos"]["ERATV-KG"]
+        site = eratv_site.load(SITE)
+        codes = {**{v: k for k, v in eratv.COUNTRIES.items()}, "European Union": "EU"}
+        codes.update({r["msName"]: r["ms"] for r in proj["regs"] if r["msName"] and r["ms"]})
+        merged = eratv_site.merge(proj, site, codes)
+        print(f"  ERATV website: {merged['named']:,} names taken from the website, {merged['added']:,} versions only on the website")
         meta = {"updatedAt": st["fetchedAt"], "source": f"{config.endpoint('ERATV-KG')}/repositories/ERATV-KG",
-                "triples": st["triples"], "guide": "https://rinf.data.era.europa.eu/era-vocabulary/eratv-appGuide/"}
+                "triples": st["triples"], "guide": "https://rinf.data.era.europa.eu/era-vocabulary/eratv-appGuide/",
+                "site": {"fetchedAt": site["fetchedAt"], "source": site["source"], "records": len(site["records"])} if site else None}
         size = snapshot.write_gz(snapshot.compact(proj, meta), SNAPSHOT)
         os.makedirs(os.path.dirname(ONLINE_SNAPSHOT), exist_ok=True)
         shutil.copyfile(SNAPSHOT, ONLINE_SNAPSHOT)
-        print(f"ERATV: {n:,} registrations, {len(proj['params'])} parameters → {os.path.relpath(SNAPSHOT, ROOT)} ({size / 1e6:.2f} MB)")
+        print(f"ERATV: {n:,} graph registrations + {merged['added']:,} website-only, {len(proj['params'])} parameters → {os.path.relpath(SNAPSHOT, ROOT)} ({size / 1e6:.2f} MB)")
         sql = SqlFile(os.path.join(sql_dir, "eratv.sql"))
         tables.eratv_rows(proj, sql)
         print(f"  D1 eratv: {sql.rows:,} rows, {sql.close() / 1e6:.1f} MB SQL")

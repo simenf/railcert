@@ -1,6 +1,6 @@
 name: Mirror ERA knowledge graphs
 
-# Nightly: download ERA's public knowledge graphs (ERATV, ERA ontology, VKM, legislation, OCR; ERADIS and RINF
+# Nightly: fetch the ERATV website's public list (type names, versions not yet in the graph), download ERA's public knowledge graphs (ERATV, ERA ontology, VKM, legislation, OCR; ERADIS and RINF
 # on Sundays), archive the raw dumps in R2, load the D1 tables behind data.rail.simenf.com, rebuild the ERATV
 # snapshot and both map editions, and commit only if something changed.
 #
@@ -65,7 +65,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add tools/data/eratv.json.gz 99_Reference_Map/online/data/eratv.json.gz data-api/schema.sql \
+          git add tools/data/eratv.json.gz tools/data/eratv_site.json.gz 99_Reference_Map/online/data/eratv.json.gz data-api/schema.sql \
                   99_Reference_Map/reference_map.html 99_Reference_Map/online/index.html
           if git diff --cached --quiet; then
             echo "ERATV snapshot unchanged."
