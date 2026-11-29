@@ -58,6 +58,18 @@ NESTED = {ERA + "axleSpacingDistance", ERA + "hasBrakingPerformance", ERA + "per
 SKIP_PREFIX = ("vehicleTypeTechnical", "rinfTechnical", "ccsSubsystem", "infraSubsystem", "energySubsystem")
 
 
+# ERATV category codes are the first two digits of the type number; ERA's scheme groups them as 1X, 3X-4X, 5X, 7X.
+CATEGORY_GROUPS = {"1": "Traction vehicles", "3": "Hauled passenger vehicles", "4": "Hauled passenger vehicles",
+                   "5": "Freight wagons", "7": "Special vehicles", "9": "Special vehicles"}
+
+
+def category(code):
+    code = str(code).strip()
+    if re.fullmatch(r"\d{2}", code):
+        return f"{CATEGORY_GROUPS.get(code[0], 'Category')} ({code})"
+    return code
+
+
 def section_of(index):
     if not index:
         return "Other parameters"
@@ -311,7 +323,7 @@ def build(eratv_path, labels: Labels):
         regs.append({
             "id": reg_id, "ver": version, "type": type_no, "ms": ms, "msName": COUNTRIES.get(ms, ms),
             "name": (alt[0] if alt else "") or platform or version, "alt": alt, "platform": platform,
-            "cat": labels.concept(g.one(node, ERA + "vehicleCategory")) if g.one(node, ERA + "vehicleCategory") else "",
+            "cat": category(labels.concept(g.one(node, ERA + "vehicleCategory")) if g.one(node, ERA + "vehicleCategory") else type_no[:2]),
             "sub": labels.concept(g.one(node, ERA + "vehicleSubCategory")) if g.one(node, ERA + "vehicleSubCategory") else "",
             "mfr": mfr,
             "status": cur.get("status", ""), "ein": cur.get("ein", ""), "issued": cur.get("issued", ""),
