@@ -48,7 +48,7 @@ def load_manifest(work):
         with open(manifest_path(work), encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
-        return {"endpoint": config.ENDPOINT, "repos": {}}
+        return {"endpoint": {}, "repos": {}}
 
 
 def save_manifest(work, m):
@@ -82,7 +82,7 @@ def cmd_dump(args):
         st["path"] = os.path.relpath(st["path"], args.work)
         m["repos"][repo] = st
         print(f"  {st['triples']:,} triples · {st['bytes'] / 1e6:.1f} MB gz · {st['seconds']} s", flush=True)
-    m["endpoint"] = config.ENDPOINT
+    m["endpoint"] = {r: config.endpoint(r) for r in config.REPOSITORIES}
     save_manifest(args.work, m)
     if "ERATV-KG" in failed or "ERA-Onto" in failed:
         raise SystemExit("ERATV or the ontology could not be downloaded; nothing will be rebuilt.")
@@ -116,7 +116,7 @@ def cmd_build(args):
         if n == 0 or (prev and n < prev * MIN_SHARE):
             raise SystemExit(f"ERATV projection has {n} registrations (previous {prev}); keeping the previous snapshot.")
         st = m["repos"]["ERATV-KG"]
-        meta = {"updatedAt": st["fetchedAt"], "source": f"{config.ENDPOINT}/repositories/ERATV-KG",
+        meta = {"updatedAt": st["fetchedAt"], "source": f"{config.endpoint('ERATV-KG')}/repositories/ERATV-KG",
                 "triples": st["triples"], "guide": "https://rinf.data.era.europa.eu/era-vocabulary/eratv-appGuide/"}
         size = snapshot.write_gz(snapshot.compact(proj, meta), SNAPSHOT)
         os.makedirs(os.path.dirname(ONLINE_SNAPSHOT), exist_ok=True)

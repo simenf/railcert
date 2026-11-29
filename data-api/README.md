@@ -10,7 +10,7 @@ run" check; everything else in that tab works from the snapshot embedded in / se
 
 | Step | What | Where |
 |---|---|---|
-| `dump` | Each repository as gzip'd N-Triples (explicit statements) from `ERA_GRAPH_ENDPOINT` (UAT today) | `build/era/dumps/` |
+| `dump` | Each repository as gzip'd N-Triples (explicit statements) from the ERA server that publishes it (production `graph.data.era.europa.eu` for RINF, ontology, era-lex, OCR; test `graph.uat.data.test-era.europa.eu` for ERATV, ERADIS, VKM — see `tools/era_kg/config.py`) | `build/era/dumps/` |
 | `build` | Projections: ERATV registrations, parameters, values, certificates; ERADIS documents; RINF sections of line; VKM | `tools/data/eratv.json.gz`, `build/era/sql/*.sql` |
 | `publish` | Dumps → R2 `dumps/<repo>/<date>.nt.gz` + `latest.nt.gz`; SQL → D1 (each table loaded as `<t>_new`, then swapped in) | R2 `railcert-era-mirror`, D1 `railcert-era` |
 

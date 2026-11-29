@@ -1,22 +1,32 @@
 """Where the ERA knowledge graphs live and which repositories we mirror.
 
-The endpoint is UAT today; set ERA_GRAPH_ENDPOINT to the production GraphDB when ERA publishes it.
+Each repository is read from the ERA server that publishes it (see REPOSITORIES).
 """
 import os
 
-ENDPOINT = os.environ.get("ERA_GRAPH_ENDPOINT", "https://graph.uat.data.test-era.europa.eu").rstrip("/")
+# ERA runs two GraphDB servers. Production publishes RINF, the ontology, legislation and OCR; ERATV, ERADIS and
+# VKM exist only on the test (UAT) server so far. Override either with ERA_GRAPH_PROD / ERA_GRAPH_UAT, or point one
+# repository elsewhere with ERA_GRAPH_<REPO> (e.g. ERA_GRAPH_ERATV_KG once ERATV reaches production).
+PROD = os.environ.get("ERA_GRAPH_PROD", "https://graph.data.era.europa.eu").rstrip("/")
+UAT = os.environ.get("ERA_GRAPH_UAT", os.environ.get("ERA_GRAPH_ENDPOINT", "https://graph.uat.data.test-era.europa.eu")).rstrip("/")
+ENDPOINT = UAT  # kept for callers that predate per-repository endpoints
 
-# id -> (title, projected into D1?)
-# EVR-KG and RINF-KG-2025 exist on the server but are not publicly readable (HTTP 401), so they are not listed.
+# id -> (title, server). EVR-KG and RINF-KG-2025 are not publicly readable on either server (HTTP 401).
 REPOSITORIES = {
-    "ERATV-KG": "Vehicle types (ERATV)",
-    "ERA-Onto": "ERA ontology and concept schemes",
-    "ERADIS-KG": "Interoperability and safety documents (ERADIS)",
-    "rinf-plus": "Register of infrastructure (RINF)",
-    "VKM-KG": "Vehicle keeper markings (VKM)",
-    "era-lex": "Legislation references",
-    "OCR-KG": "ERA OCR knowledge graph",
+    "ERATV-KG": ("Vehicle types (ERATV)", UAT),
+    "ERA-Onto": ("ERA ontology and concept schemes", PROD),
+    "ERADIS-KG": ("Interoperability and safety documents (ERADIS)", UAT),
+    "rinf-plus": ("Register of infrastructure (RINF)", PROD),
+    "VKM-KG": ("Vehicle keeper markings (VKM)", UAT),
+    "era-lex": ("Legislation references", PROD),
+    "OCR-KG": ("ERA OCR knowledge graph", PROD),
 }
+
+
+def endpoint(repo):
+    override = os.environ.get("ERA_GRAPH_" + repo.upper().replace("-", "_"))
+    return (override or REPOSITORIES[repo][1]).rstrip("/")
+
 
 # Repositories that are large enough that the nightly job refreshes them less often.
 WEEKLY = {"ERADIS-KG", "rinf-plus"}

@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 import zlib
 
-from .config import ENDPOINT
+from .config import endpoint
 
 USER_AGENT = "railcert-era-mirror/1.0 (+https://rail.simenf.com)"
 PARALLEL = {"rinf-plus", "ERADIS-KG"}
@@ -71,8 +71,17 @@ def _retry(fn, what, retries):
     raise RuntimeError(f"{what}: {last}")
 
 
+def verify_gzip(path):
+    """Decompress a (multi-member) gzip file from disk; returns its line count or raises."""
+    lines = 0
+    with gzip.open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 22), b""):
+            lines += block.count(b"\n")
+    return lines
+
+
 def contexts(repo, timeout=120):
-    req = urllib.request.Request(f"{ENDPOINT}/repositories/{repo}/contexts",
+    req = urllib.request.Request(f"{endpoint(repo)}/repositories/{repo}/contexts",
                                  headers={"Accept": "application/sparql-results+json", "User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.load(resp)
@@ -85,7 +94,7 @@ def download(repo, out_dir, *, retries=3, timeout=900):
     path = os.path.join(out_dir, f"{repo}.nt.gz")
     part = path + ".part"
     started = time.time()
-    base = f"{ENDPOINT}/repositories/{repo}/statements"
+    base = f"{endpoint(repo)}/repositories/{repo}/statements"
     try:
         if repo in PARALLEL:
             graphs = _retry(lambda: contexts(repo), f"{repo} contexts", retries)
@@ -98,7 +107,11 @@ def download(repo, out_dir, *, retries=3, timeout=900):
             def one(i_job):
                 i, (g, url) = i_job
                 p = os.path.join(tmp, f"{i:04d}.nt.gz")
-                return _retry(lambda: _stream(url, p, timeout=timeout), f"{repo} {g}", retries) + (p,)
+                def fetch():
+                    n, raw = _stream(url, p, timeout=timeout)
+                    verify_gzip(p)  # what is on disk, not just what arrived
+                    return n, raw
+                return _retry(fetch, f"{repo} {g}", retries) + (p,)
             results = []
             with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
                 for done, r in enumerate(pool.map(one, enumerate(jobs)), 1):
@@ -115,6 +128,9 @@ def download(repo, out_dir, *, retries=3, timeout=900):
             triples, raw = _retry(lambda: _stream(f"{base}?infer=false", part, timeout=timeout), repo, retries)
         if triples == 0:
             raise RuntimeError("empty export")
+        on_disk = verify_gzip(part)
+        if on_disk < triples:
+            raise RuntimeError(f"{repo}: file holds {on_disk} lines, expected {triples}")
         os.replace(part, path)
     finally:
         if os.path.exists(part):
