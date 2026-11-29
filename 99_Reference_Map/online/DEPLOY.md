@@ -36,11 +36,12 @@ bash tools/finalize.sh      # rebuild catalogue, both map editions and README
 git add -A && git commit -m "Update library" && git push
 ```
 
-The ERATV index is refreshed separately each night by `.github/workflows/eratv-refresh.yml`.
-It imports both public registration-regime result sets, rebuilds both map editions and commits
-only when the register changes. GitHub runs scheduled workflows from the default branch; the
-nightly schedule becomes active after this branch is merged there. A push to this feature branch
-also runs the workflow, and **Actions** must have permission to write repository contents.
+The ERATV register and the other ERA knowledge graphs are mirrored separately each night by
+`.github/workflows/era-mirror.yml` (`tools/era_mirror.py`). It downloads ERA's repositories as raw
+N-Triples into R2, loads query-shaped tables into D1 for the public data API (`data-api/`, served at
+`data.rail.simenf.com`), writes the ERATV snapshot `online/data/eratv.json.gz` that the ERATV tab loads,
+rebuilds both map editions and commits only when something changed. See `data-api/README.md` for the
+one-time Cloudflare setup and `docs/era-data/README.md` for the architecture. GitHub runs scheduled workflows from the default branch only.
 
 ## Alternatives
 - **Drag and drop**: Workers & Pages → Create → Pages → *Upload assets* → drop the `online` folder.

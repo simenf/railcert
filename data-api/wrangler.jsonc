@@ -1,0 +1,41 @@
+// railcert-data: PUBLIC, read-only API over our mirror of ERA's knowledge graphs (ERATV, ERADIS, RINF, VKM).
+// Data is loaded by tools/era_mirror.py (GitHub Actions, nightly): raw dumps -> R2, projections -> D1.
+//
+// The default (top-level) config is for LOCAL DEV ONLY (`npm run dev`, Miniflare D1/R2) and cannot deploy:
+// it has a different name, no routes / workers.dev URL and a placeholder database_id.
+// Production lives in env.production: `wrangler deploy --env production`.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "railcert-data-dev",
+  "workers_dev": false,
+  "preview_urls": false,
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "railcert-era", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  "r2_buckets": [{ "binding": "MIRROR", "bucket_name": "railcert-era-mirror" }],
+  "vars": { "ALLOWED_ORIGINS": "*" },
+  "env": {
+    "production": {
+      "name": "railcert-data",
+      "workers_dev": false,
+      "preview_urls": false,
+      // Own hostname next to the map (rail.simenf.com, Cloudflare Pages) and Ask (ask.rail.simenf.com).
+      "routes": [{ "pattern": "data.rail.simenf.com", "custom_domain": true }],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "railcert-era",
+          // OWNER: replace with the id printed by `wrangler d1 create railcert-era` (scripts/setup.sh tells you).
+          "database_id": "00000000-0000-0000-0000-000000000000"
+        }
+      ],
+      "r2_buckets": [{ "binding": "MIRROR", "bucket_name": "railcert-era-mirror" }],
+      // 120 requests per minute per client IP. OWNER: namespace_id is any integer unique in your account.
+      "ratelimits": [{ "name": "LIMITER", "namespace_id": "1201", "simple": { "limit": 120, "period": 60 } }],
+      "vars": { "ALLOWED_ORIGINS": "*" }
+    }
+  }
+}

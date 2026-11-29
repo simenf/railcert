@@ -466,18 +466,27 @@ def write_html(out_dir, data):
     here = os.path.dirname(os.path.abspath(__file__))
     html = open(os.path.join(here, "map_template.html"), encoding="utf-8").read()
     js = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    eratv_path = os.path.join(here, "data", "eratv.json")
+    # ERATV tab: markup, style and script live in tools/eratv_tab.*; the register snapshot comes from
+    # tools/era_mirror.py (tools/data/eratv.json.gz). The local edition embeds it; the online edition fetches
+    # data/eratv.json.gz next to index.html when the tab is first opened.
+    for part, name in (("HTML", "eratv_tab.html"), ("CSS", "eratv_tab.css"), ("JS", "eratv_tab.js")):
+        with open(os.path.join(here, name), encoding="utf-8") as f:
+            html = html.replace(f"__ERATV_TAB_{part}__", f.read().rstrip("\n"))
+    snap = os.path.join(here, "data", "eratv.json.gz")
     try:
-        with open(eratv_path, "rb") as f:
-            eratv_data = f.read()
-    except (OSError, ValueError):
-        eratv_data = b'{"updatedAt":null,"records":[]}'
-    eratv = json.dumps(base64.b64encode(gzip.compress(eratv_data, mtime=0)).decode("ascii"))
+        with open(snap, "rb") as f:
+            eratv_gz = f.read()
+    except OSError:
+        eratv_gz = gzip.compress(b'{"format":2,"updatedAt":null,"params":[],"texts":[],"regs":[]}', mtime=0)
+    eratv_local = json.dumps(base64.b64encode(eratv_gz).decode("ascii"))
     ver, log = changelog_html(os.path.join(here, "..", "CHANGELOG.md"))
     html = html.replace("__VERSION__", ver).replace("__CHANGELOG__", log)
-    os.makedirs(os.path.join(out_dir, "online"), exist_ok=True)
-    html = html.replace("__ERATV__", eratv)
-    open(os.path.join(out_dir, "reference_map.html"), "w", encoding="utf-8").write(html.replace("__MODE__", "local").replace("__DATA__", js))
+    os.makedirs(os.path.join(out_dir, "online", "data"), exist_ok=True)
+    with open(os.path.join(out_dir, "online", "data", "eratv.json.gz"), "wb") as f:
+        f.write(eratv_gz)
+    open(os.path.join(out_dir, "reference_map.html"), "w", encoding="utf-8").write(
+        html.replace("__ERATV__", eratv_local).replace("__MODE__", "local").replace("__DATA__", js))
+    html = html.replace("__ERATV__", "null")
     # the public edition carries TRV requirement ids and sections only; the text stays in the local edition
     js_online = js
     if data.get("trq"):

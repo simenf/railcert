@@ -3,6 +3,15 @@
 Newest first. The top entry sets the version shown in the footer of the map.
 Add a new `## x.y.z – date` section for each release, then rebuild the map.
 
+## 1.7.0 – 2026-11-29
+- ERATV register rebuilt on ERA's ERATV knowledge graph: all published parameters (about 130, grouped by the application guide's sections, with parameter numbers, units and per-configuration values), not only the public list
+- Browse by registration (type version × member state), version or type; faceted filters on energy supply, gauging, track gauge, ETCS, class B systems, train detection, manufacturer and any parameter
+- Authorisation history (earlier authorisations and what changed), restrictions per configuration and the certificates of each registration, linked to ERADIS
+- Compare up to 12 registrations side by side, with differences highlighted, a "only differences" switch, a baseline column, shareable links and CSV export; one-click comparisons across member states, with the previous version and across all versions of a type
+- Indicative "where it can run" check of a registration against RINF sections of line (gauge, gauging, energy, train detection, train protection)
+- Type names and the type versions not yet in ERA's knowledge graph come from the ERATV website's public list, refreshed nightly and marked "website only"
+- Our own nightly mirror of ERA's public knowledge graphs (ERATV, ERADIS, RINF, VKM, legislation, ontology) with a public read-only data API at data.rail.simenf.com
+
 ## 1.6.0 – 2026-11-23
 - Bane NOR Teknisk regelverk (TRV): all books, chapters, appendices, change logs and attachments from trv.banenor.no, downloaded as cleaned, cross-linked pages
 - Navigator: TRV under Bane NOR, grouped by subject area and book, with chapters in rulebook order
