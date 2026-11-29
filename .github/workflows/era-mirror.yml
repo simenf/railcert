@@ -1,0 +1,76 @@
+name: Mirror ERA knowledge graphs
+
+# Nightly: download ERA's public knowledge graphs (ERATV, ERA ontology, VKM, legislation, OCR; ERADIS and RINF
+# on Sundays), archive the raw dumps in R2, load the D1 tables behind data.rail.simenf.com, rebuild the ERATV
+# snapshot and both map editions, and commit only if something changed.
+#
+# Needs repository secrets CLOUDFLARE_API_TOKEN (Workers, D1 and R2 edit) and CLOUDFLARE_ACCOUNT_ID, and for
+# dumps over 300 MB (ERADIS, RINF) an R2 API token: R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY.
+# Without the Cloudflare secrets the job still refreshes the map snapshot and skips publishing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      weekly:
+        description: "Include ERADIS and RINF (large)"
+        type: choice
+        options: [auto, "yes", "no"]
+        default: auto
+      publish:
+        description: "Upload to R2 / D1"
+        type: boolean
+        default: true
+  schedule:
+    - cron: "23 2 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: era-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      ERA_GRAPH_ENDPOINT: https://graph.uat.data.test-era.europa.eu
+      HAS_CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download ERA repositories
+        run: python tools/era_mirror.py dump --weekly "${{ inputs.weekly || 'auto' }}"
+      - name: Build ERATV snapshot and D1 tables
+        run: python tools/era_mirror.py build
+      - name: Rebuild both map editions
+        run: python tools/build_nav.py
+      - name: Publish to R2 and D1
+        if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish) && env.HAS_CF == 'true' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          (cd data-api && npm install --no-audit --no-fund)
+          python tools/era_mirror.py publish
+      - name: Commit refreshed register
+        if: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tools/data/eratv.json.gz 99_Reference_Map/online/data/eratv.json.gz data-api/schema.sql \
+                  99_Reference_Map/reference_map.html 99_Reference_Map/online/index.html
+          if git diff --cached --quiet; then
+            echo "ERATV snapshot unchanged."
+          else
+            git commit -m "Refresh ERATV register from ERA's knowledge graph"
+            git push
+          fi

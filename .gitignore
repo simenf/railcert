@@ -31,3 +31,4 @@ Thumbs.db
 /worker/.dev.vars
 /.wrangler/
 /worker/.deploy.env
+build/

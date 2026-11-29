@@ -1,0 +1,110 @@
+"""Download a GraphDB repository as gzip'd N-Triples (explicit statements only).
+
+Large repositories stream slowly as one export (rinf-plus: ~0.6 MB/min), so those are fetched per named graph
+in parallel and the gzip members concatenated (a valid gzip file). N-Triples carries no graph names either way.
+"""
+import concurrent.futures
+import gzip
+import hashlib
+import json
+import os
+import shutil
+import time
+import urllib.parse
+import urllib.request
+
+from .config import ENDPOINT
+
+USER_AGENT = "railcert-era-mirror/1.0 (+https://rail.simenf.com)"
+PARALLEL = {"rinf-plus", "ERADIS-KG"}
+WORKERS = int(os.environ.get("ERA_DUMP_WORKERS", "4"))
+
+
+def _stream(url, path, *, timeout):
+    """Stream one export into a gzip file. Returns (triples, raw bytes)."""
+    req = urllib.request.Request(url, headers={"Accept": "application/n-triples", "User-Agent": USER_AGENT})
+    triples, raw = 0, 0
+    with urllib.request.urlopen(req, timeout=timeout) as resp, gzip.open(path, "wb", compresslevel=6) as out:
+        if resp.status != 200:
+            raise RuntimeError(f"HTTP {resp.status}")
+        last = b"\n"
+        while True:
+            chunk = resp.read(1 << 20)
+            if not chunk:
+                break
+            raw += len(chunk)
+            triples += chunk.count(b"\n")
+            last = chunk[-1:]
+            out.write(chunk)
+        if raw and last != b"\n":
+            out.write(b"\n")
+            triples += 1
+    return triples, raw
+
+
+def _retry(fn, what, retries):
+    last = None
+    for attempt in range(1, retries + 1):
+        try:
+            return fn()
+        except Exception as exc:  # network errors, timeouts, truncated responses
+            last = exc
+            print(f"  {what}: attempt {attempt} failed: {exc}", flush=True)
+            time.sleep(10 * attempt)
+    raise RuntimeError(f"{what}: {last}")
+
+
+def contexts(repo, timeout=120):
+    req = urllib.request.Request(f"{ENDPOINT}/repositories/{repo}/contexts",
+                                 headers={"Accept": "application/sparql-results+json", "User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.load(resp)
+    return [b["contextID"]["value"] for b in data["results"]["bindings"]]
+
+
+def download(repo, out_dir, *, retries=3, timeout=900):
+    """Download <repo> to <out_dir>/<repo>.nt.gz. Returns stats. Raises on repeated failure."""
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, f"{repo}.nt.gz")
+    part = path + ".part"
+    started = time.time()
+    base = f"{ENDPOINT}/repositories/{repo}/statements"
+    try:
+        if repo in PARALLEL:
+            graphs = _retry(lambda: contexts(repo), f"{repo} contexts", retries)
+            # "null" = statements in the default graph (outside any named graph)
+            jobs = [("null", f"{base}?infer=false&context=null")] + [
+                (g, f"{base}?infer=false&context=" + urllib.parse.quote(f"<{g}>", safe="")) for g in graphs]
+            tmp = path + ".parts"
+            os.makedirs(tmp, exist_ok=True)
+
+            def one(i_job):
+                i, (g, url) = i_job
+                p = os.path.join(tmp, f"{i:04d}.nt.gz")
+                return _retry(lambda: _stream(url, p, timeout=timeout), f"{repo} {g}", retries) + (p,)
+            results = []
+            with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
+                for done, r in enumerate(pool.map(one, enumerate(jobs)), 1):
+                    results.append(r)
+                    if done % 10 == 0 or done == len(jobs):
+                        print(f"  {repo}: {done}/{len(jobs)} graphs", flush=True)
+            triples, raw = sum(r[0] for r in results), sum(r[1] for r in results)
+            with open(part, "wb") as out:
+                for r in results:
+                    with open(r[2], "rb") as f:
+                        shutil.copyfileobj(f, out)
+            shutil.rmtree(tmp, ignore_errors=True)
+        else:
+            triples, raw = _retry(lambda: _stream(f"{base}?infer=false", part, timeout=timeout), repo, retries)
+        if triples == 0:
+            raise RuntimeError("empty export")
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.unlink(part)
+    sha = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            sha.update(block)
+    return {"repo": repo, "path": path, "triples": triples, "rawBytes": raw, "bytes": os.path.getsize(path),
+            "sha256": sha.hexdigest(), "seconds": round(time.time() - started, 1)}
