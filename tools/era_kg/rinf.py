@@ -21,14 +21,29 @@ WANT = {
 TYPES = {SOL, ERA + "RunningTrack", ERA + "OperationalPoint"}
 
 
+# pass 1: which subjects matter (sections, their tracks, the systems and operational points they point to)
+LINKS = {ERA + "hasPart", ERA + "contactLineSystem", ERA + "trainDetectionSystem", ERA + "etcs",
+         ERA + "opStart", ERA + "opEnd"}
+
+
 def build(path, labels: Labels):
+    """Two passes over the dump so memory stays proportional to the sections of line, not the whole RINF graph."""
+    sols, links = set(), collections.defaultdict(list)
+    for subj, p, o in nt.read(path):
+        if p == RDF_TYPE and o == SOL:
+            sols.add(subj)
+        elif p in LINKS:
+            links[subj].append((p, o))
+    keep = set(sols)
+    tracks = {o for sol in sols for p, o in links.get(sol, ()) if p == ERA + "hasPart"}
+    keep |= tracks
+    keep |= {o for sol in sols for p, o in links.get(sol, ()) if p in (ERA + "opStart", ERA + "opEnd")}
+    keep |= {o for t in tracks for p, o in links.get(t, ()) if p in (ERA + "contactLineSystem", ERA + "trainDetectionSystem", ERA + "etcs")}
+    del links
     s = collections.defaultdict(lambda: collections.defaultdict(list))
     for subj, p, o in nt.read(path):
-        if p not in WANT:
-            continue
-        if p == RDF_TYPE and o not in TYPES:
-            continue
-        s[subj][p].append(o)
+        if subj in keep and p in WANT and not (p == RDF_TYPE and o not in TYPES):
+            s[subj][p].append(o)
 
     def one(x, p):
         v = s.get(x, {}).get(p)

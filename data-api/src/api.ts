@@ -112,10 +112,36 @@ export async function params(env: Env): Promise<Response> {
   return json({ params: r.results });
 }
 
+type Restr = [string, number];
+interface HistEntry { restr?: Restr[]; note?: number; [k: string]: unknown }
+
+/** Registrations are stored compactly: restriction and note texts by id in eratv_texts (split into parts). */
 async function loadReg(env: Env, id: string): Promise<Record<string, unknown>> {
   const row = await env.DB.prepare("SELECT json FROM eratv_regs WHERE id = ?").bind(id).first<{ json: string }>();
   if (!row) throw new HttpError(404, "no such registration");
-  return JSON.parse(row.json);
+  const reg = JSON.parse(row.json) as Record<string, unknown> & { restr?: Restr[]; note?: number; hist?: HistEntry[] };
+  const ids = new Set<number>();
+  const collect = (x: { restr?: Restr[]; note?: number }) => {
+    for (const [, t] of x.restr ?? []) if (t >= 0) ids.add(t);
+    if (typeof x.note === "number" && x.note >= 0) ids.add(x.note);
+  };
+  collect(reg);
+  (reg.hist ?? []).forEach(collect);
+  const texts = new Map<number, string>();
+  if (ids.size) {
+    const list = [...ids];
+    const rows = await env.DB.prepare(
+      `SELECT id, part, text FROM eratv_texts WHERE id IN (${list.map(() => "?").join(",")}) ORDER BY id, part`,
+    ).bind(...list).all<{ id: number; part: number; text: string }>();
+    for (const r of rows.results) texts.set(r.id, (texts.get(r.id) ?? "") + r.text);
+  }
+  const expand = (x: { restr?: Restr[]; note?: number }) => {
+    const out: Record<string, unknown> = { ...x };
+    if (x.restr) out.restr = x.restr.map(([cfg, t]) => ({ cfg, t: texts.get(t) ?? "" }));
+    if (typeof x.note === "number") out.note = x.note >= 0 ? texts.get(x.note) ?? "" : "";
+    return out;
+  };
+  return { ...expand(reg), hist: (reg.hist ?? []).map(expand) };
 }
 
 export async function registration(env: Env, id: string): Promise<Response> {

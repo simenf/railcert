@@ -11,6 +11,7 @@ describe("compat", () => {
     expect(checkGauging({ gaugingProfile: ["G1"] }, sec({ gaugings: ["GC"] }))).toBe("ok");
     expect(checkGauging({ gaugingProfile: ["GC"] }, sec({ gaugings: ["G1"] }))).toBe("fail");
     expect(checkGauging({ gaugingProfile: ["Other (specify)"] }, sec({}))).toBe("unknown");
+    expect(checkGauging({ gaugingProfile: ["G1"] }, sec({ gaugings: ["BE2"] }))).toBe("unknown"); // national profile
   });
   it("handles autonomous, hauled and non-electrified cases", () => {
     expect(checkEnergy({ energySupplySystem: ["AC 25kV-50Hz"] }, sec({ energy: ["Not electrified"] }))).toBe("fail");
@@ -21,6 +22,7 @@ describe("compat", () => {
     expect(checkProtection({ etcsEquipmentOnBoardLevel: ["Level 2"] }, sec({ etcs: ["1"] }))).toBe("ok");
     expect(checkProtection({ protectionLegacySystem: ["Indusi/PZB"] }, sec({ cpw: ["PZB 90"] }))).toBe("ok");
     expect(checkProtection({ protectionLegacySystem: ["KVB"] }, sec({ cpw: ["PZB 90"] }))).toBe("fail");
+    expect(checkProtection({ protectionLegacySystem: ["TBL"] }, sec({ cpw: ["TBL1+"] }))).toBe("ok");
   });
   it("treats RINF wheel detectors as axle counters", () => {
     expect(checkDetection({ trainDetectionSystemType: ["axle counters"] }, sec({ tds: ["wheel detector"] }))).toBe("ok");

@@ -7,6 +7,7 @@ CREATE INDEX IF NOT EXISTS eratv_regs_i0 ON eratv_regs(ver);
 CREATE INDEX IF NOT EXISTS eratv_regs_i1 ON eratv_regs(type);
 CREATE INDEX IF NOT EXISTS eratv_regs_i2 ON eratv_regs(ms);
 CREATE INDEX IF NOT EXISTS eratv_regs_i3 ON eratv_regs(status);
+CREATE TABLE IF NOT EXISTS eratv_texts (id INTEGER NOT NULL, part INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY (id, part));
 CREATE TABLE IF NOT EXISTS eratv_values (reg TEXT NOT NULL, k TEXT NOT NULL, cfg TEXT NOT NULL, v TEXT);
 CREATE INDEX IF NOT EXISTS eratv_values_i0 ON eratv_values(reg);
 CREATE INDEX IF NOT EXISTS eratv_values_i1 ON eratv_values(k, v);

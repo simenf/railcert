@@ -40,8 +40,11 @@ export interface Section {
 
 const n = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const GENERIC = new Set(["OTHERS", "OTHER", "SPECIFY", "NONE", "SYSTEM", "SYSTEMS", "CLASS", "AND", "THE", "WITH", "NOT", "APPLICABLE", "VERSION", "LEVEL"]);
+// System families: RINF writes "TBL1+" and "PZB 90" where ERATV writes "TBL" and "Indusi/PZB".
 const tokens = (s: string) =>
-  s.toUpperCase().split(/[^A-Z0-9+]+/).filter((t) => t.length >= 2 && !GENERIC.has(t) && !/^\d+$/.test(t));
+  s.toUpperCase().split(/[^A-Z0-9+]+/)
+    .map((t) => t.replace(/^([A-Z]{2,})[0-9+]+$/, "$1"))
+    .filter((t) => t.length >= 2 && !GENERIC.has(t) && !/^\d+$/.test(t));
 
 // Which line gauging profiles a vehicle profile fits within (EN 15273). Conservative; same-name always fits.
 const GAUGE_FITS: Record<string, string[]> = {
@@ -69,14 +72,17 @@ export function checkGauge(v: VehicleCodes, s: Section): Status {
   return tg.some((t) => vg.includes(t)) ? "ok" : "fail";
 }
 
+const KNOWN_GAUGES = new Set(Object.entries(GAUGE_FITS).flatMap(([k, v]) => [k, ...v]));
+
 export function checkGauging(v: VehicleCodes, s: Section): Status {
   const known = (x: string) => n(x) && !/other|notapplicable|specify/.test(n(x));
   const vp = (v.gaugingProfile ?? []).filter(known).map(n);
   const tp = s.gaugings.filter(known).map(n);
   if (!vp.length || !tp.length) return "unknown";
   if (vp.some((a) => tp.some((b) => a === b || (GAUGE_FITS[a] ?? []).includes(b)))) return "ok";
-  // only fail when every vehicle profile is one we know the hierarchy of
-  return vp.every((a) => a in GAUGE_FITS || tp.includes(a)) ? "fail" : "unknown";
+  // Only a conflict when both sides use profiles whose hierarchy we know; national profiles (DE3, BE2, FR-3.3 …)
+  // need the EN 15273 annexes, so those stay "unknown".
+  return vp.every((a) => KNOWN_GAUGES.has(a)) && tp.every((b) => KNOWN_GAUGES.has(b)) ? "fail" : "unknown";
 }
 
 export function checkEnergy(v: VehicleCodes, s: Section): Status {

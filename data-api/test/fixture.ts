@@ -14,13 +14,13 @@ const reg = (id: string, ms: string, extra: Record<string, unknown> = {}) => ({
 });
 
 export const REGS = [
-  reg("11-001-0001-3-003-BEL", "BEL"),
+  reg("11-001-0001-3-003-BEL", "BEL", { restr: [["1435mm", 0]], note: 1, hist: [{ case: "x-H1", hist: "H1", restr: [["1435mm", 0]] }] }),
   reg("11-001-0001-3-003-FRA", "FRA", { p: { gaugingProfile: ["G1"], energySupplySystem: ["DC 1.5kV"], lengthOfVehicle: ["18.9"] } }),
 ];
 
 export async function loadFixture(db: D1Database): Promise<void> {
   await db.batch(splitSql(schema).map((s) => db.prepare(s)));
-  const del = ["eratv_regs", "eratv_values", "eratv_codes", "eratv_certs", "eradis_docs", "rinf_sol", "vkm", "meta", "eratv_params"];
+  const del = ["eratv_texts", "eratv_regs", "eratv_values", "eratv_codes", "eratv_certs", "eradis_docs", "rinf_sol", "vkm", "meta", "eratv_params"];
   await db.batch(del.map((t) => db.prepare(`DELETE FROM ${t}`)));
   const ins: D1PreparedStatement[] = [];
   for (const r of REGS) {
@@ -31,6 +31,7 @@ export async function loadFixture(db: D1Database): Promise<void> {
     for (const c of r.certs)
       ins.push(db.prepare("INSERT INTO eratv_certs (reg, raw, norm) VALUES (?,?,?)").bind(r.id, c, c.toUpperCase().replace(/[^A-Z0-9]/g, "")));
   }
+  ins.push(db.prepare("INSERT INTO eratv_texts (id, part, text) VALUES (0, 0, ?), (0, 1, ?), (1, 0, ?)").bind("No traffic on ", "the HSL.", "Equipped with TBL1+."));
   const codes: [string, string, string][] = [
     ["11-001-0001-3-003-BEL", "wheelSetGaugeTransformationMethod", "1435mm"],
     ["11-001-0001-3-003-BEL", "gaugingProfile", "G1"],

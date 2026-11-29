@@ -54,6 +54,10 @@ describe("railcert-data API", () => {
     const r = (await (await get("/api/eratv/registrations/11-001-0001-3-003-BEL")).json()) as { id: string; p: Record<string, string[]> };
     expect(r.id).toBe("11-001-0001-3-003-BEL");
     expect(r.p.gaugingProfile).toEqual(["G1"]);
+    const full = r as unknown as { restr: { cfg: string; t: string }[]; note: string; hist: { restr: { t: string }[] }[] };
+    expect(full.restr).toEqual([{ cfg: "1435mm", t: "No traffic on the HSL." }]);
+    expect(full.note).toBe("Equipped with TBL1+.");
+    expect(full.hist[0].restr[0].t).toBe("No traffic on the HSL.");
     const fam = (await (await get("/api/eratv/family?ver=11-001-0001-3-003")).json()) as { results: unknown[] };
     expect(fam.results).toHaveLength(2);
   });

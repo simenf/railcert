@@ -2,9 +2,6 @@
 import gzip
 import re
 
-_TERM = re.compile(
-    r'\s*(?:<([^>]*)>|_:(\S+)|"((?:[^"\\]|\\.)*)"(?:\^\^<([^>]*)>|@([A-Za-z0-9-]+))?)'
-)
 _ESC = re.compile(r'\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)')
 _SIMPLE = {"t": "\t", "n": "\n", "r": "\r", "b": "\b", "f": "\f", '"': '"', "'": "'", "\\": "\\"}
 
@@ -34,27 +31,60 @@ class BNode(str):
     __slots__ = ()
 
 
-def _term(m):
-    iri, bnode, lit, dt, lang = m.groups()
-    if iri is not None:
-        return _unescape(iri)
-    if bnode is not None:
-        return BNode("_:" + bnode)
-    return Lit(_unescape(lit), dt, lang)
+def _term_at(line, i):
+    """Parse one term starting at line[i] (after whitespace). Returns (term, next index).
+
+    Plain string scanning, no regex: RINF has multi-megabyte WKT literals and a regex over them costs ~190 bytes
+    of memory per character.
+    """
+    n = len(line)
+    while i < n and line[i] in " \t":
+        i += 1
+    c = line[i] if i < n else ""
+    if c == "<":
+        j = line.index(">", i + 1)
+        return _unescape(line[i + 1:j]), j + 1
+    if c == "_":
+        j = i + 2
+        while j < n and line[j] not in " \t":
+            j += 1
+        return BNode(line[i:j]), j
+    if c == '"':
+        j = i + 1
+        while True:
+            j = line.index('"', j)
+            k = j - 1
+            while line[k] == "\\":
+                k -= 1
+            if (j - 1 - k) % 2 == 0:  # an even number of backslashes: this quote ends the literal
+                break
+            j += 1
+        value = _unescape(line[i + 1:j])
+        j += 1
+        dt = lang = None
+        if line.startswith("^^<", j):
+            e = line.index(">", j + 3)
+            dt, j = line[j + 3:e], e + 1
+        elif j < n and line[j] == "@":
+            e = j + 1
+            while e < n and (line[e].isalnum() or line[e] == "-"):
+                e += 1
+            lang, j = line[j + 1:e], e
+        return Lit(value, dt, lang), j
+    raise ValueError(f"Bad N-Triples term at {i}: {line[i:i + 80]}")
 
 
 def parse_line(line):
     line = line.strip()
     if not line or line.startswith("#"):
         return None
-    pos, out = 0, []
-    for _ in range(3):
-        m = _TERM.match(line, pos)
-        if not m:
-            raise ValueError(f"Bad N-Triples line: {line[:200]}")
-        out.append(_term(m))
-        pos = m.end()
-    return tuple(out)
+    try:
+        s, i = _term_at(line, 0)
+        p, i = _term_at(line, i)
+        o, _ = _term_at(line, i)
+    except (ValueError, IndexError) as exc:
+        raise ValueError(f"Bad N-Triples line: {line[:200]}") from exc
+    return s, p, o
 
 
 def read(path):

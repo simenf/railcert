@@ -33,9 +33,7 @@ class SqlFile:
         for row in rows:
             tup = "(" + ",".join(lit(v) for v in row) + ")"
             if len(tup) + len(head) > MAX_STATEMENT:
-                # a single row too large for one statement: truncate the biggest text value
-                row = [v[:20000] + "…" if isinstance(v, str) and len(v) > 20000 else v for v in row]
-                tup = "(" + ",".join(lit(v) for v in row) + ")"
+                raise ValueError(f"{table}: one row is {len(tup):,} bytes, over D1's statement limit; split the value")
             if batch and size + len(tup) + 1 > MAX_STATEMENT:
                 self.f.write(head + ",".join(batch) + ";\n")
                 batch, size = [], len(head)

@@ -18,6 +18,8 @@ SCHEMA = {
         "cat TEXT, sub TEXT, mfr TEXT, status TEXT, ein TEXT, issued TEXT, modified TEXT, json TEXT NOT NULL",
         ["ver", "type", "ms", "status"]),
     # one row per value; cfg is '' for type-level values, else the configuration label
+    # long texts (restrictions, notes), referenced by id from eratv_regs.json, split into parts under D1's limit
+    "eratv_texts": ("id INTEGER NOT NULL, part INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY (id, part)", []),
     "eratv_values": ("reg TEXT NOT NULL, k TEXT NOT NULL, cfg TEXT NOT NULL, v TEXT", ["reg", "k, v"]),
     # labels of the compatibility-relevant parameters, used for RINF matching
     "eratv_codes": ("reg TEXT NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL", ["reg"]),
@@ -33,7 +35,7 @@ SCHEMA = {
 }
 
 DATASETS = {
-    "eratv": ["eratv_params", "eratv_regs", "eratv_values", "eratv_codes", "eratv_certs"],
+    "eratv": ["eratv_params", "eratv_regs", "eratv_texts", "eratv_values", "eratv_codes", "eratv_certs"],
     "eradis": ["eradis_docs"],
     "rinf": ["rinf_sol"],
     "vkm": ["vkm"],
@@ -94,18 +96,27 @@ def cert_candidates(raw):
     return uniq
 
 
+TEXT_PART = 40_000
+
+
 def eratv_rows(proj, sql: SqlFile):
+    """ERATV tables. Registrations are stored in the snapshot's compact form (texts by id) so no row nears the limit."""
     import json
+    from .snapshot import compact
     tables = DATASETS["eratv"]
     begin(sql, tables)
+    small = compact(proj, {})
     sql.insert("eratv_params_new", ["k", "label", "idx", "section", "unit", "comment", "ord"],
                ([p["k"], p["l"], p["i"], p["s"], p["u"], p["c"], i] for i, p in enumerate(proj["params"])))
+    sql.insert("eratv_texts_new", ["id", "part", "text"],
+               ([i, k, t[k * TEXT_PART:(k + 1) * TEXT_PART]] for i, t in enumerate(small["texts"])
+                for k in range((len(t) + TEXT_PART - 1) // TEXT_PART or 1)))
     sql.insert("eratv_regs_new", ["id", "ver", "type", "ms", "ms_name", "name", "platform", "cat", "sub", "mfr",
                                   "status", "ein", "issued", "modified", "json"],
                ([r["id"], r["ver"], r["type"], r["ms"], r["msName"], r["name"], r["platform"], r["cat"], r["sub"],
                  "; ".join(r["mfr"]), r["status"], r["ein"], r["issued"], r["modified"],
-                 json.dumps({k: v for k, v in r.items() if k != "codes"}, ensure_ascii=False, separators=(",", ":"))]
-                for r in proj["regs"]))
+                 json.dumps(r, ensure_ascii=False, separators=(",", ":"))]
+                for r in small["regs"]))
 
     def values():
         for r in proj["regs"]:
