@@ -12,6 +12,7 @@ import shutil
 import time
 import urllib.parse
 import urllib.request
+import zlib
 
 from .config import ENDPOINT
 
@@ -21,24 +22,40 @@ WORKERS = int(os.environ.get("ERA_DUMP_WORKERS", "4"))
 
 
 def _stream(url, path, *, timeout):
-    """Stream one export into a gzip file. Returns (triples, raw bytes)."""
-    req = urllib.request.Request(url, headers={"Accept": "application/n-triples", "User-Agent": USER_AGENT})
-    triples, raw = 0, 0
-    with urllib.request.urlopen(req, timeout=timeout) as resp, gzip.open(path, "wb", compresslevel=6) as out:
+    """Stream one export into a gzip file. Returns (triples, raw bytes).
+
+    Asks for HTTP gzip: the link from ERA's server is ~1.2 MB/s and N-Triples compresses ~5x, so this is the
+    difference between 7k and 31k triples/s. The compressed bytes are written as they arrive (no recompression);
+    a streaming decompressor only counts lines.
+    """
+    req = urllib.request.Request(url, headers={"Accept": "application/n-triples", "Accept-Encoding": "gzip",
+                                               "User-Agent": USER_AGENT})
+    triples, raw, last = 0, 0, b"\n"
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         if resp.status != 200:
             raise RuntimeError(f"HTTP {resp.status}")
-        last = b"\n"
-        while True:
-            chunk = resp.read(1 << 20)
-            if not chunk:
-                break
-            raw += len(chunk)
-            triples += chunk.count(b"\n")
-            last = chunk[-1:]
-            out.write(chunk)
-        if raw and last != b"\n":
-            out.write(b"\n")
-            triples += 1
+        gzipped = "gzip" in (resp.headers.get("Content-Encoding") or "").lower()
+        dec = zlib.decompressobj(16 + zlib.MAX_WBITS) if gzipped else None
+        with (open(path, "wb") if gzipped else gzip.open(path, "wb", compresslevel=6)) as out:
+            while True:
+                chunk = resp.read(1 << 20)
+                if not chunk:
+                    break
+                out.write(chunk)
+                data = dec.decompress(chunk) if dec else chunk
+                if data:
+                    raw += len(data)
+                    triples += data.count(b"\n")
+                    last = data[-1:]
+            if dec:
+                tail = dec.flush()
+                raw += len(tail)
+                triples += tail.count(b"\n")
+                last = tail[-1:] or last
+                if not dec.eof:
+                    raise RuntimeError("truncated gzip stream")
+    if raw and last != b"\n":
+        triples += 1  # final line without newline; still valid N-Triples for our reader
     return triples, raw
 
 
