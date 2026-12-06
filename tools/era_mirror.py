@@ -28,6 +28,7 @@ import datetime as dt
 import gzip
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -120,15 +121,26 @@ def r2_put(bucket, local, key, content_type="application/gzip", cache=None):
 
 
 def r2_get(bucket, key, local):
-    """True if downloaded; False if the object does not exist or the download failed."""
+    """True if downloaded; False if the object does not exist. Any other failure (bad keys, no access,
+    network) raises, so a run never mistakes "could not read the saved state" for "there is none"."""
     os.makedirs(os.path.dirname(local), exist_ok=True)
     s3 = _s3()
     if s3:
         env, extra = s3
-        r = subprocess.run(["aws", "s3", "cp", f"s3://{bucket}/{key}", local, *extra], env=env)
+        r = subprocess.run(["aws", "s3", "cp", f"s3://{bucket}/{key}", local, *extra], env=env,
+                           capture_output=True, text=True)
     else:
-        r = wrangler("r2", "object", "get", f"{bucket}/{key}", "--file", os.path.abspath(local), "--remote", check=False)
-    return r.returncode == 0 and os.path.exists(local)
+        cmd = [os.path.join(WORKER, "node_modules", ".bin", "wrangler")]
+        if not os.path.exists(cmd[0]):
+            cmd = ["npx", "--yes", "wrangler@4"]
+        r = subprocess.run([*cmd, "r2", "object", "get", f"{bucket}/{key}", "--file", os.path.abspath(local), "--remote"],
+                           cwd=WORKER, capture_output=True, text=True)
+    if r.returncode == 0 and os.path.exists(local):
+        return True
+    err = (r.stderr or "") + (r.stdout or "")
+    if re.search(r"\(404\)|NoSuchKey|does not exist|not found", err, re.I):
+        return False
+    raise RuntimeError(f"could not read {bucket}/{key}: {err.strip()[-400:]}")
 
 
 def r2_delete(bucket, key):
@@ -268,6 +280,11 @@ def cmd_build(args):
     n = len(proj["regs"])
     if n == 0 or (prev_n and n < prev_n * MIN_SHARE):
         raise SystemExit(f"ERATV projection has {n} registrations (published: {prev_n}); not publishing it.")
+    # ERADIS and RINF come from saved projections on most nights; never publish a version that lost them
+    if previous and previous.get("rinf") and not rinf_rows:
+        raise SystemExit("No RINF data this run, but the published version has it; not publishing (check the state in R2).")
+    if previous and previous.get("eradisUpdatedAt") and not eradis_rows:
+        raise SystemExit("No ERADIS data this run, but the published version has it; not publishing (check the state in R2).")
     st = m["repos"]["ERATV-KG"]
     site = eratv_site.load(p_state(args.work, "eratv_site.json.gz"))
     codes = {**{v: k for k, v in eratv.COUNTRIES.items()}, "European Union": "EU"}
