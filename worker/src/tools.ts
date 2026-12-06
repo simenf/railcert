@@ -18,7 +18,7 @@ export interface ToolOutput {
   summary: string;
 }
 
-const READ_MAX_CHARS = 12_000;
+const READ_MAX_CHARS = 24_000;
 const SNIP = 220;
 
 const str = (v: unknown, max = 300): string | undefined => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
