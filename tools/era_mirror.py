@@ -380,6 +380,15 @@ def cmd_publish(args):
         if h["version"] not in keep:
             for name in h["files"]:
                 r2_delete(PUBLIC_BUCKET, f"v/{h['version']}/{name}.json.gz")
+    # ...and folders that were uploaded by a run that failed before switching latest.json (needs the S3 API to list)
+    s3 = _s3()
+    if s3:
+        env, extra = s3
+        r = subprocess.run(["aws", "s3", "ls", f"s3://{PUBLIC_BUCKET}/v/", *extra], env=env, capture_output=True, text=True)
+        for v in re.findall(r"PRE (\S+)/", r.stdout if r.returncode == 0 else ""):
+            if v not in keep:
+                print(f"  removing unpublished version folder v/{v}/", flush=True)
+                subprocess.run(["aws", "s3", "rm", f"s3://{PUBLIC_BUCKET}/v/{v}/", "--recursive", *extra], env=env)
     m["previous"] = latest
     save_manifest(args.work, m)
     print(f"Published {PUBLIC_URL}/latest.json → {latest['version']}", flush=True)
