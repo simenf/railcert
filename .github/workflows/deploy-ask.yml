@@ -1,8 +1,8 @@
 name: Deploy Ask Worker
 
 # Ships the railcert-ask Worker CODE to Cloudflare (ask.rail.simenf.com) when worker/ changes on main.
-# Data (D1, R2 documents, vectors) is loaded from the owner's machine with worker/scripts/deploy.sh;
-# this workflow never touches it. The public map keeps deploying through Cloudflare Pages as before.
+# Library data (D1, R2 documents, vectors) is loaded from the owner's machine with worker/scripts/deploy.sh;
+# the ERA register tables are loaded nightly by era-mirror.yml. This workflow never touches data. The public map keeps deploying through Cloudflare Pages as before.
 # Needs repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
 
 on:
@@ -12,6 +12,8 @@ on:
       - main
     paths:
       - worker/**
+      - tools/era_compat.js
+      - tools/era_compat.d.ts
       - .github/workflows/deploy-ask.yml
 
 permissions:

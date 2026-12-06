@@ -17,6 +17,8 @@ mkdir -p $L/99_Reference_Map/online
 python3 -I $T/std_titles.py $W/refs/nodes.tsv $W/refs/_text $L/06_ERA_Guides/TSI_Application_Guides/Standards_quoted_in_TSIs.xlsx $W/refs/std_titles.tsv
 python3 -I $T/build_map.py $R/master.tsv $W/refs/edges.tsv $W/refs/nodes.tsv $L/99_Reference_Map $W/refs/std_titles.tsv
 cp $T/DEPLOY.md $T/_headers $L/99_Reference_Map/online/
+# ERATV tab of the local edition: current ERA data next to reference_map.html (git-ignored; skipped when offline)
+python3 -I $T/era_data_fetch.py || echo "ERA data not downloaded (offline?); the local ERATV tab will load it online." >&2
 cp $R/master.tsv $L/catalogue.tsv
 python3 -I $T/add_short_col.py $L/catalogue.tsv
 cp $T/short_names.tsv $L/99_Reference_Map/short_names.tsv

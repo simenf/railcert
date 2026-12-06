@@ -1,0 +1,76 @@
+name: Mirror ERA registers
+
+# Nightly: ERATV and the ERA ontology (ERADIS and RINF on Sundays) → static files for the map's ERATV tab in the
+# public R2 bucket behind data.rail.simenf.com, and ERA tables in the ask app's D1 database (railcert-ask).
+# Nothing is committed: the data lives in Cloudflare, git holds only code. See docs/era-data/README.md.
+#
+# Repository secrets: CLOUDFLARE_API_TOKEN (R2 edit on railcert-era-public and railcert-library, D1 edit on
+# railcert-ask), CLOUDFLARE_ACCOUNT_ID, and R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY (S3 API, for files over
+# 300 MB and faster uploads). Without them the job only builds, as a dry run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      weekly:
+        description: "Include ERADIS and RINF (large)"
+        type: choice
+        options: [auto, "yes", "no"]
+        default: auto
+      publish:
+        description: "Upload to R2 / D1"
+        type: boolean
+        default: true
+      force_d1:
+        description: "Reload the D1 tables even if unchanged"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "23 2 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: era-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      HAS_CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish) }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - name: Install wrangler
+        run: npm --prefix worker install --no-audit --no-fund
+      - name: Tests
+        run: python -m unittest discover -s tools/era_kg -p 'test_*.py'
+      - name: Previous state (ERADIS/RINF projections, ERATV website list)
+        if: env.HAS_CF == 'true'
+        run: python tools/era_mirror.py pull
+      - name: Download ERA repositories
+        run: python tools/era_mirror.py dump --weekly "${{ inputs.weekly || 'auto' }}"
+      - name: Build static files and D1 tables
+        run: python tools/era_mirror.py build
+      - name: Publish to R2 and D1
+        if: env.PUBLISH == 'true' && env.HAS_CF == 'true'
+        run: python tools/era_mirror.py publish ${{ inputs.force_d1 && '--force-d1' || '' }}
+      - name: Dry run summary
+        if: env.PUBLISH != 'true' || env.HAS_CF != 'true'
+        run: |
+          echo "Not published (branch ${{ github.ref_name }}, Cloudflare secrets present: $HAS_CF)."
+          cat build/era/public/latest.json | head -40

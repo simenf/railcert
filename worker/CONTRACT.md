@@ -107,6 +107,11 @@ where `file_url` = `/files/<path>#page=<page_start>` for PDFs (or `#<anchor>` fo
   - `standard(ref)` — row from `standards`
   - `trv(req_id)` — Bane NOR requirement text and page
   - `list_docs(area?, ertms_set?, status?, text?)` — browse the catalogue
+  - ERA registers (`src/era.ts`; tables from `era_schema.sql`, loaded nightly by `tools/era_mirror.py`, never by
+    `deploy.sh`): `eratv_search(q?, ms?, status?, param?, value?, limit?)`, `eratv_registration(id, params?)`,
+    `eratv_certificates(id)` (matched ERADIS documents), `eratv_route_check(id, country?)` (indicative,
+    `tools/era_compat.js`). Results carry the official ERATV url and the data date, no chunk ids; if the tables are
+    missing every ERA tool returns `{"error": "the ERA register data … is not loaded …"}`.
 - Answers cite sources inline as `[c:<chunk_id>]`; the Worker renumbers them to `[1] [2]…` and returns
   `citations`. Only chunk ids that a tool actually returned in this request may be cited; others are dropped.
 - Verbatim quotes in the answer (text in “…” or `"…"` of ≥ 6 words followed by a citation) are checked

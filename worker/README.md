@@ -16,11 +16,12 @@ src/index.ts   auth (Access JWT) → router → security headers
  ├─ /files/*     src/files.ts    originals from private R2, Range/HEAD, only keys listed in docs.r2_key
  └─ everything else → ASSETS (public/)
 D1  DB      docs, chunks, chunks_fts, edges, standards, aliases, trv, meta
+            + ERA register tables eratv_*, rinf_sol, era_meta (era_schema.sql; loaded by tools/era_mirror.py)
 R2  FILES   original documents (private)
 Vectorize VECTORS + Workers AI AI   production only (semantic search)
 ```
 
-Source files: `query.ts` (FTS5 query sanitising, locators, identifiers), `rank.ts` (RRF, snippets),
+Source files: `era.ts` (ERATV/ERADIS/RINF tools; route check from `../tools/era_compat.js`), `query.ts` (FTS5 query sanitising, locators, identifiers), `rank.ts` (RRF, snippets),
 `docs.ts` (in-isolate docs cache, Hit/URL building), `citations.ts` (`[c:id]` → `[n]`, quote checks),
 `prompt.ts` (system prompt), `auth.ts` (Access JWT, RS256, cached JWKS).
 

@@ -1,0 +1,21 @@
+<section class="view" id="v-eratv" role="tabpanel" aria-label="ERATV register">
+ <div class="er-bar">
+  <input type="search" id="er-q" aria-label="Search the ERATV register" placeholder="Search type, version, name, platform, EIN, manufacturer…">
+  <div class="seg er-level" id="er-level" role="group" aria-label="List level"><button data-l="reg" aria-pressed="true">Registrations</button><button data-l="ver" aria-pressed="false">Versions</button><button data-l="type" aria-pressed="false">Types</button></div>
+  <select id="er-ms" aria-label="Member state of authorisation"><option value="">All member states</option></select>
+  <select id="er-status" aria-label="Authorisation status"><option value="">All statuses</option></select>
+  <button type="button" class="er-btn" id="er-ftoggle" aria-expanded="false" aria-controls="er-facets">Filters</button>
+  <span class="note" id="er-count" aria-live="polite"></span>
+ </div>
+ <div class="er-facets" id="er-facets" hidden></div>
+ <div class="er-chips" id="er-chips"></div>
+ <div class="eratv-layout" id="er-browse">
+  <div class="er-listwrap">
+   <div class="eratv-list" id="er-list"><table id="er-table"><thead></thead><tbody></tbody></table><div class="empty" id="er-empty" hidden>No ERATV data could be loaded. For the local edition, run <code>python3 tools/era_data_fetch.py</code> to download it next to this page.</div></div>
+   <div class="er-tray" id="er-tray" hidden><span id="er-tray-n"></span><button type="button" class="er-btn er-primary" id="er-tray-go">Compare</button><button type="button" class="lk" id="er-tray-clear">Clear</button></div>
+  </div>
+  <aside class="detail eratv-detail" id="er-detail" aria-live="polite"><div class="empty">Select a registration to see its parameters, authorisation history and restrictions.</div></aside>
+ </div>
+ <div class="er-compare" id="er-compare" hidden></div>
+ <p class="eratv-credit">Data: European Register of Authorised Types of Vehicles (ERATV), from ERA's knowledge graph (<a id="er-src" href="https://rinf.data.era.europa.eu/era-vocabulary/eratv-appGuide/" target="_blank" rel="noopener">ERATV application guide</a>), mirrored nightly. Last mirrored: <span id="er-updated">not yet</span>. ERA's knowledge graph for ERATV is still a test (UAT) environment: type names and the versions it lacks come from the <a href="https://eratv.era.europa.eu/Eratv/Home/List" target="_blank" rel="noopener">ERATV website</a>'s public list, also refreshed nightly (marked “website only”).</p>
+</section>
