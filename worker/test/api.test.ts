@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import worker from "../src/index";
+import { MAX_ROUNDS } from "../src/agent";
 import type { Env } from "../src/env";
 import { loadFixture } from "./fixture";
 import { _resetDocCache } from "../src/docs";
@@ -258,10 +259,10 @@ describe("/api/ask", () => {
     );
     const events = parseSse(await res.text());
     const done = events.find((e) => e.ev === "done")!.data;
-    expect(events.filter((e) => e.ev === "step")).toHaveLength(10);
+    expect(events.filter((e) => e.ev === "step")).toHaveLength(MAX_ROUNDS);
     expect(events.find((e) => e.ev === "step")!.data.summary).toBe("Reading Samtrafikkforskriften § 3-1");
     expect(done.answer).toBe("Final from [1].");
-    expect(n).toBe(11);
+    expect(n).toBe(MAX_ROUNDS + 1);
   });
 
   it("re-asks once when the model returns an empty answer", async () => {
@@ -284,8 +285,8 @@ describe("/api/ask", () => {
     expect(events.find((e) => e.ev === "done")!.data.answer).toBe("Second try from [1].");
     expect(bodies).toHaveLength(3);
     expect(bodies[2].tool_choice).toBe("none");
-    expect(bodies[2].max_tokens).toBe(64000);
-    expect(bodies[1].max_tokens).toBe(32000);
+    expect(bodies[2].max_tokens).toBe(65000);
+    expect(bodies[1].max_tokens).toBe(64000);
     expect(bodies[2].messages.at(-1).content).toMatch(/last message was empty/);
   });
 

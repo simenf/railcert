@@ -96,12 +96,12 @@ where `file_url` = `/files/<path>#page=<page_start>` for PDFs (or `#<anchor>` fo
   - everything else goes to OpenRouter (`LLM_BASE_URL`, `Authorization: Bearer <OPENROUTER_API_KEY>`, `HTTP-Referer`, `X-Title: Railcert Ask`, `temperature: 0.2`, `usage: {include:true}`).
   - cost: OpenRouter reports it per call. Google does not: the Worker prices each call from the catalogue's list prices (dated, so scheduled price changes apply on their day), counting `prompt_tokens_details.cached_tokens` at the cache price and thinking tokens (`total_tokens − prompt − completion`) as output.
   - `est_usd` in `/api/health` = one typical question at today's list price: 47k prompt tokens (60% cached) + 3.5k output, measured over the eval set. An estimate for the picker only.
-- Per model call: `max_tokens` 32000 (64000 on the one empty-answer retry); give up when the provider sends nothing for 180 s. After 240 s in total, the next round is forced to answer.
-- Max 10 tool rounds, then force a final answer without tools. Hard cap on total tool-result
-  characters per request (~120k) — truncate with a note.
+- Per model call: `max_tokens` 64000 (65000 on the one empty-answer retry); give up when the provider sends nothing for 300 s. After 480 s in total, the next round is forced to answer.
+- Max 25 tool rounds (10 calls per round), then force a final answer without tools. Hard cap on total tool-result
+  characters per request (~400k) — truncate with a note.
 - Tools:
   - `search(query, area?, ertms_set?, status?, include_repealed?, doc_path?, k?)` — hybrid search, returns hits with chunk ids and snippets
-  - `read(chunk_id?, doc_path?, locator?, pages?, around?)` — full text of a chunk (and N neighbours), a page range, or the chunks matching a locator in a document; ≤ 12k chars
+  - `read(chunk_id?, doc_path?, locator?, pages?, around?)` — full text of a chunk (and N neighbours), a page range, or the chunks matching a locator in a document; ≤ 24k chars
   - `doc_info(doc_or_name)` — resolve a short name / reference / number via `aliases`, return the doc row, amendments/consolidated versions (same reference number family), duplicates
   - `citations(doc_path, direction: "cites"|"cited_by", limit?)` — from `edges`
   - `standard(ref)` — row from `standards`
