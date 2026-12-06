@@ -10,13 +10,13 @@ import { FollowupFilter, makeExcerpt, parseFollowups, splitInlineFollowups } fro
 import { buildSourceMap } from "./sourcemap";
 import { TOOL_SCHEMAS, type ToolContext, runTool } from "./tools";
 
-export const MAX_ROUNDS = 10;
-export const TOOL_CHAR_BUDGET = 120_000;
+export const MAX_ROUNDS = 25;
+export const TOOL_CHAR_BUDGET = 400_000;
 const MAX_HISTORY = 12;
-const MAX_MSG_CHARS = 8_000;
-const MAX_HISTORY_CHARS = 40_000;
-const MAX_TOOL_CALLS_PER_ROUND = 6;
-const DEADLINE_MS = 240_000;
+const MAX_MSG_CHARS = 20_000;
+const MAX_HISTORY_CHARS = 100_000;
+const MAX_TOOL_CALLS_PER_ROUND = 10;
+const DEADLINE_MS = 480_000;
 /** Content of a round is shown live only after this many characters without a tool call. */
 const LIVE_THRESHOLD = 160;
 
@@ -58,13 +58,13 @@ type Emit = (event: string, data: unknown) => void;
 /** How many times to re-ask when the model ends with an empty answer. */
 const MAX_EMPTY_RETRIES = 1;
 /** Output-token allowance for the empty-answer retry. */
-const RETRY_MAX_TOKENS = 64000;
+const RETRY_MAX_TOKENS = 65000;
 /** Output-token allowance per model call. Generous so reasoning models have room to think and still answer;
  * it is a cap, not a charge: only tokens actually generated are billed. */
-const MAX_TOKENS = 32000;
+const MAX_TOKENS = 64000;
 /** How long one model call may stay silent (no bytes) before we give up. Thinking models send nothing
  * while they think, and with a long tool history that can take minutes (seen: >60 s on Gemini 4). */
-export const MODEL_IDLE_TIMEOUT_MS = 180_000;
+export const MODEL_IDLE_TIMEOUT_MS = 300_000;
 const EMPTY_RETRY_NUDGE =
   "Your last message was empty. Write your final answer to the user's question now, using only the sources you have already retrieved, following all the answer rules (direct answer first, [c:id] citations, the FOLLOWUPS line). If the library does not contain the answer, say so.";
 
