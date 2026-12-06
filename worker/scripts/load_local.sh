@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# load_local.sh - load the index built by tools/rag/build_index.py into the LOCAL D1 database (Miniflare)
+# load_local.sh - load the index built by tools/rag/build_index.py (and the ERA tables, if built) into the LOCAL D1 database (Miniflare)
 # used by `wrangler dev`. Never touches remote Cloudflare resources.
 #
 #   bash worker/scripts/load_local.sh            # default: `wrangler d1 execute DB --local --file=…` for schema + each file
@@ -76,6 +76,19 @@ else
     sqlite3 -bail "$DBFILE" ".read '$f'"
   done
   sqlite3 "$DBFILE" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null || true
+fi
+
+# ERA register tables (tools/era_mirror.py build → build/era/sql), if built; separate tables, so order does not matter
+ERA_SQL="${ERA_SQL:-$REPO_DIR/build/era/sql}"
+if [ -f "$ERA_SQL/eratv.sql" ]; then
+  echo "== ERA tables from $ERA_SQL"
+  for f in "$WORKER_DIR/era_schema.sql" "$ERA_SQL/eratv.sql" "$ERA_SQL/rinf.sql"; do
+    [ -f "$f" ] || continue
+    printf '  %s (%s)\n' "$(basename "$f")" "$(du -h "$f" | cut -f1 | tr -d ' ')"
+    if [ "$MODE" = wrangler ]; then d1 --file="$f" >/dev/null; else sqlite3 -bail "$DBFILE" ".read '$f'"; fi
+  done
+else
+  echo "-- no ERA tables ($ERA_SQL/eratv.sql missing; run: python3 tools/era_mirror.py dump && python3 tools/era_mirror.py build)"
 fi
 
 echo "-- check:"

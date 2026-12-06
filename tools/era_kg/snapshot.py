@@ -1,14 +1,20 @@
-"""The ERATV snapshot embedded in / served next to the map (format version 2)."""
+"""The ERATV snapshot the map loads (format version 3).
+
+Format 3 (vs 2): registrations keep `codes` (labels of the route-check parameters) and carry `cm`, their
+certificate references matched to ERADIS: [[index in certs, index in the top-level `eradis` list], …].
+`eradis` rows: [kind, ident, title, issued, valid, state, url, bodies].
+"""
 import gzip
 import json
 import os
 import tempfile
 
-FORMAT = 2
+FORMAT = 3
+ERADIS_COLS = ["kind", "ident", "title", "issued", "valid", "state", "url", "bodies"]
 
 
-def compact(proj, meta):
-    """Strip D1-only fields and intern long texts (restrictions, notes) shared between registrations."""
+def compact(proj, meta, eradis_docs):
+    """Intern long texts (restrictions, notes) shared between registrations; attach the matched ERADIS documents."""
     index, texts = {}, []
 
     def ix(t):
@@ -21,7 +27,7 @@ def compact(proj, meta):
 
     regs = []
     for r in proj["regs"]:
-        r = {k: v for k, v in r.items() if k != "codes"}
+        r = {k: v for k, v in r.items() if k != "cm" or v}
         r["restr"] = [[x["cfg"], ix(x["t"])] for x in r["restr"]]
         r["note"] = ix(r["note"])
         hist = []
@@ -34,11 +40,12 @@ def compact(proj, meta):
             hist.append(h)
         r["hist"] = hist
         regs.append(r)
-    return {"format": FORMAT, **meta, "params": proj["params"], "texts": texts, "regs": regs}
+    eradis = [[d[c] for c in ERADIS_COLS] for d in eradis_docs]
+    return {"format": FORMAT, **meta, "params": proj["params"], "texts": texts, "eradis": eradis, "regs": regs}
 
 
 def write_gz(obj, path):
-    """Deterministic gzip (mtime=0) so an unchanged register produces identical bytes and no commit."""
+    """Deterministic gzip (mtime=0): an unchanged register gives identical bytes, so publish can skip it."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     data = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), sort_keys=False).encode("utf-8")
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")

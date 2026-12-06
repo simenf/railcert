@@ -8,7 +8,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from era_kg import eratv, eratv_site, ntriples, snapshot  # noqa: E402
+from era_kg import eratv, eratv_site, ntriples, publicdata, snapshot, tables  # noqa: E402
+from era_kg.d1 import SqlFile  # noqa: E402
 from era_kg.labels import Labels, concept_key, humanize  # noqa: E402
 from era_kg.tables import cert_candidates, norm_ident  # noqa: E402
 
@@ -135,14 +136,73 @@ class Projection(unittest.TestCase):
     def test_snapshot_is_deterministic(self):
         labels = Labels()
         labels.ingest(self.path)
-        compact = snapshot.compact(eratv.build(self.path, labels), {"updatedAt": "x"})
-        self.assertNotIn("codes", compact["regs"][0])
+        compact = snapshot.compact(eratv.build(self.path, labels), {"updatedAt": "x"}, [])
+        self.assertIn("codes", compact["regs"][0])
+        self.assertEqual(compact["eradis"], [])
         self.assertEqual(compact["texts"][compact["regs"][0]["restr"][0][1]], "No HSL.\nOnly lines allowed by the IM.")
         a, b = os.path.join(self.tmp.name, "a.gz"), os.path.join(self.tmp.name, "b.gz")
         snapshot.write_gz(compact, a)
         snapshot.write_gz(compact, b)
         self.assertEqual(open(a, "rb").read(), open(b, "rb").read())
-        self.assertEqual(json.loads(gzip.open(a).read())["format"], 2)
+        self.assertEqual(json.loads(gzip.open(a).read())["format"], 3)
+
+
+ERADIS = [{"iri": "d1", "kind": "EC declaration", "ident": "ES/00000A88269972/2024/000008",
+           "norm": norm_ident("ES/00000A88269972/2024/000008"), "title": "RST", "issued": "2024-11-22", "valid": "",
+           "state": "Valid", "url": "https://eradis.era.europa.eu/x", "bodies": ""},
+          {"iri": "d2", "kind": "Certificate", "ident": "OTHER/1/2", "norm": "OTHER12", "title": "", "issued": "",
+           "valid": "", "state": "", "url": "", "bodies": ""}]
+
+
+class PublicData(unittest.TestCase):
+    def proj(self):
+        return {"params": [], "regs": [
+            {"id": "a", "certs": ["Subsistema: ES/00000A88269972/2024/000008 con fecha 22/11/2024", "N/A"]},
+            {"id": "b", "certs": []}]}
+
+    def test_match_certs_keeps_only_matched_documents(self):
+        proj = self.proj()
+        docs = publicdata.match_certs(proj, ERADIS)
+        self.assertEqual([d["iri"] for d in docs], ["d1"])
+        self.assertEqual(proj["regs"][0]["cm"], [[0, 0]])
+        self.assertEqual(proj["regs"][1]["cm"], [])
+
+    def test_versions_are_content_addressed_and_history_is_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            files, countries = publicdata.build_files({"regs": []}, [
+                {"id": "s1", "label": "A-B", "country": "NOR", "im": "BN", "length_km": 1.5, "op_start": "A", "op_end": "B",
+                 "gauges": ["1435"], "gaugings": ["GC"], "energy": [], "tds": [], "etcs": [], "cpw": [], "max_speed": 80}],
+                {"updatedAt": "t"})
+            self.assertEqual(sorted(files), ["eratv", "rinf/NOR"])
+            self.assertEqual(countries, [{"c": "NOR", "n": 1}])
+            first = publicdata.write_version(d, files, {}, None)
+            again = publicdata.write_version(d, files, {}, first)
+            self.assertEqual(first["version"], again["version"])
+            self.assertEqual(len(again["history"]), 1)
+            files2, _ = publicdata.build_files({"regs": [{"id": "x"}]}, [], None)
+            second = publicdata.write_version(d, files2, {}, again)
+            self.assertNotEqual(second["version"], first["version"])
+            self.assertEqual([h["version"] for h in second["history"]], [second["version"], first["version"]])
+            out, latest = publicdata.write_local(d, d)
+            self.assertTrue(open(os.path.join(out, "eratv.js")).read().startswith("window.ERA_DATA"))
+            self.assertIn('"version"', open(os.path.join(out, "index.js")).read())
+
+    def test_d1_rows_carry_matches(self):
+        proj = self.proj()
+        for r in proj["regs"]:
+            r.update({"ver": "v", "type": "t", "ms": "ESP", "msName": "Spain", "name": "n", "platform": "", "cat": "",
+                      "sub": "", "mfr": [], "status": "Valid", "ein": "", "issued": "", "modified": "", "p": {}, "cp": {},
+                      "codes": {}, "restr": [], "note": "", "hist": []})
+        docs = publicdata.match_certs(proj, ERADIS)
+        with tempfile.TemporaryDirectory() as d:
+            sql = SqlFile(os.path.join(d, "e.sql"))
+            tables.eratv_rows(proj, docs, {"updatedAt": "t"}, sql)
+            sql.close()
+            text = open(sql.path, encoding="utf-8").read()
+            self.assertIn("INSERT INTO eratv_certs_new", text)
+            self.assertIn("ES/00000A88269972/2024/000008", text)
+            self.assertIn("ALTER TABLE eratv_certs_new RENAME TO eratv_certs;", text)
+            self.assertIn("'eratv.updatedAt'", text)
 
 
 if __name__ == "__main__":

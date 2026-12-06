@@ -1,9 +1,10 @@
-/** The seven agent tools. Each returns compact text/JSON for the model plus a human summary. */
+/** The agent tools: seven over the library, four over the ERA registers (era.ts). Each returns compact text/JSON for the model plus a human summary. */
 import type { Env } from "./env";
 import { type ChunkRow, type DocIndex, type DocRow, buildHit, chunkHeader, docName, fileUrl, getDocs, pagesLabel } from "./docs";
 import { identKey, locatorMatch, normLocator } from "./query";
 import { search } from "./search";
 import type { SourceInfo } from "./citations";
+import { ERA_IMPL, ERA_TOOL_SCHEMAS } from "./era";
 
 export interface ToolContext {
   env: Env;
@@ -148,6 +149,7 @@ export const TOOL_SCHEMAS = [
       },
     },
   },
+  ...ERA_TOOL_SCHEMAS,
 ] as const;
 
 // ---------------------------------------------------------------- doc resolution
@@ -547,6 +549,7 @@ const IMPL = new Map<string, (ctx: ToolContext, a: any) => Promise<ToolOutput>>(
   ["standard", toolStandard],
   ["trv", toolTrv],
   ["list_docs", toolListDocs],
+  ...ERA_IMPL,
 ]);
 
 export async function runTool(ctx: ToolContext, name: string, rawArgs: string): Promise<ToolOutput & { args: Record<string, unknown> }> {

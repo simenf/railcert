@@ -36,12 +36,11 @@ bash tools/finalize.sh      # rebuild catalogue, both map editions and README
 git add -A && git commit -m "Update library" && git push
 ```
 
-The ERATV register and the other ERA knowledge graphs are mirrored separately each night by
-`.github/workflows/era-mirror.yml` (`tools/era_mirror.py`). It downloads ERA's repositories as raw
-N-Triples into R2, loads query-shaped tables into D1 for the public data API (`data-api/`, served at
-`data.rail.simenf.com`), writes the ERATV snapshot `online/data/eratv.json.gz` that the ERATV tab loads,
-rebuilds both map editions and commits only when something changed. See `data-api/README.md` for the
-one-time Cloudflare setup and `docs/era-data/README.md` for the architecture. GitHub runs scheduled workflows from the default branch only.
+The ERATV tab's data is not part of this folder or of git. `.github/workflows/era-mirror.yml`
+(`tools/era_mirror.py`) publishes it each night as static files to the R2 bucket behind
+`data.rail.simenf.com`, which the tab loads when it opens, and loads the same data into the ask app's
+database. Pages only redeploys when the map's code changes. See `docs/era-data/README.md` for the
+architecture and the one-time Cloudflare setup. GitHub runs scheduled workflows from the default branch only.
 
 ## Alternatives
 - **Drag and drop**: Workers & Pages → Create → Pages → *Upload assets* → drop the `online` folder.

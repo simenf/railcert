@@ -7,7 +7,7 @@
 Top of the tree (tiers 0-1) is hand-set in nav_config.py. Everything else is placed by rule:
 folder default -> file-name override -> the higher-tier node it shares most citations with.
 Amending, correcting, consolidated and superseded acts fold into their current family."""
-import base64, gzip, json, os, re, sys
+import json, os, re, sys
 from collections import defaultdict
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nav_config as C
@@ -461,32 +461,32 @@ def changelog_html(path):
     return ver, "".join(out)
 
 
+def compat_js(path):
+    """tools/era_compat.js (an ES module) as a classic-script object: const ERC={evaluate, routeCheck, …}."""
+    src = open(path, encoding="utf-8").read()
+    names = re.findall(r"^export (?:const|function) (\w+)", src, flags=re.M)
+    body = re.sub(r"^export ", "", src, flags=re.M).strip()
+    return f"const ERC=(()=>{{\n{body}\nreturn {{{', '.join(names)}}};\n}})();"
+
+
 def write_html(out_dir, data):
     """Render both editions of the map from tools/map_template.html."""
     here = os.path.dirname(os.path.abspath(__file__))
     html = open(os.path.join(here, "map_template.html"), encoding="utf-8").read()
     js = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    # ERATV tab: markup, style and script live in tools/eratv_tab.*; the register snapshot comes from
-    # tools/era_mirror.py (tools/data/eratv.json.gz). The local edition embeds it; the online edition fetches
-    # data/eratv.json.gz next to index.html when the tab is first opened.
+    # ERATV tab: markup, style and script live in tools/eratv_tab.*; the route check is tools/era_compat.js (shared
+    # with the ask Worker), inlined as the ERC object. The register itself is not embedded: both editions load it
+    # when the tab opens (online: data.rail.simenf.com; local: era-data/*.js next to reference_map.html,
+    # written by tools/era_data_fetch.py or tools/era_mirror.py build). See docs/era-data/README.md.
     for part, name in (("HTML", "eratv_tab.html"), ("CSS", "eratv_tab.css"), ("JS", "eratv_tab.js")):
         with open(os.path.join(here, name), encoding="utf-8") as f:
             html = html.replace(f"__ERATV_TAB_{part}__", f.read().rstrip("\n"))
-    snap = os.path.join(here, "data", "eratv.json.gz")
-    try:
-        with open(snap, "rb") as f:
-            eratv_gz = f.read()
-    except OSError:
-        eratv_gz = gzip.compress(b'{"format":2,"updatedAt":null,"params":[],"texts":[],"regs":[]}', mtime=0)
-    eratv_local = json.dumps(base64.b64encode(eratv_gz).decode("ascii"))
+    html = html.replace("__ERA_COMPAT__", compat_js(os.path.join(here, "era_compat.js")))
     ver, log = changelog_html(os.path.join(here, "..", "CHANGELOG.md"))
     html = html.replace("__VERSION__", ver).replace("__CHANGELOG__", log)
-    os.makedirs(os.path.join(out_dir, "online", "data"), exist_ok=True)
-    with open(os.path.join(out_dir, "online", "data", "eratv.json.gz"), "wb") as f:
-        f.write(eratv_gz)
+    os.makedirs(os.path.join(out_dir, "online"), exist_ok=True)
     open(os.path.join(out_dir, "reference_map.html"), "w", encoding="utf-8").write(
-        html.replace("__ERATV__", eratv_local).replace("__MODE__", "local").replace("__DATA__", js))
-    html = html.replace("__ERATV__", "null")
+        html.replace("__MODE__", "local").replace("__DATA__", js))
     # the public edition carries TRV requirement ids and sections only; the text stays in the local edition
     js_online = js
     if data.get("trq"):

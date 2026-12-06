@@ -1,5 +1,8 @@
-// ---------- ERATV register (tools/eratv_tab.js; data: tools/era_mirror.py snapshot format 2) ----------
-const ER_API=(()=>{try{return localStorage.getItem('railcert-data-api')||'https://data.rail.simenf.com';}catch(e){return 'https://data.rail.simenf.com';}})();
+// ---------- ERATV register (tools/eratv_tab.js; data: tools/era_mirror.py snapshot format 3) ----------
+// Data: tools/era_mirror.py publishes it as static files (docs/era-data). latest.json points to the current
+// version folder. The online edition fetches from ER_DATA; the local edition loads era-data/*.js next to the page
+// (written by tools/era_data_fetch.py; <script> tags work from file://) and falls back to ER_DATA.
+const ER_DATA=(()=>{let u='';try{u=localStorage.getItem('railcert-era-data')||'';}catch(e){}return (u||'https://data.rail.simenf.com').replace(/\/+$/,'');})();
 let ER=null,erLoad=null,erRows=[],erById=new Map(),erByVer=new Map(),erByType=new Map(),erParams=new Map(),erPOrder=[];
 let erLevel='reg',erSort='id',erDir=1,erSel=null,erShown=[],erRendered=0,erTimer=0,erTab='over',erFilters=new Map(),erCmp=[],erBase=0;
 const ER_PAGE=200,ER_MAX_CMP=12,erColl=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
@@ -11,17 +14,26 @@ const erText=i=>typeof i==='number'?(i>=0?(ER.texts[i]||''):''):(i||'');
 const ER_FACETS=[['src','Data source',r=>[r.src==='site'?'ERATV website only':'Knowledge graph']],['sub','Category',r=>[r.sub||r.cat].filter(Boolean)],['mfr','Manufacturer',r=>r.mfr],['p:energySupplySystem','Energy supply'],['p:gaugingProfile','Gauging'],['p:wheelSetGaugeTransformationMethod','Track gauge'],['p:etcsEquipmentOnBoardLevel','ETCS on-board'],['p:etcsBaseline','ETCS baseline'],['p:protectionLegacySystem','Class B train protection'],['p:trainDetectionSystemType','Train detection'],['p:maximumDesignSpeed','Max design speed (km/h)']];
 function erValues(r,k){if(k.startsWith('p:')){const key=k.slice(2),out=[...(r.p[key]||[])];for(const [,vals] of (r.cp[key]||[]))for(const v of vals)if(!out.includes(v))out.push(v);return out;}const f=ER_FACETS.find(x=>x[0]===k);return f&&f[2]?f[2](r):[];}
 function erFacetLabel(k){const f=ER_FACETS.find(x=>x[0]===k);if(f)return f[1];const p=erParams.get(k.slice(2));return p?p.l:k;}
-async function erFetchSnapshot(){
- if(typeof ERATV_GZIP_B64==='string'&&ERATV_GZIP_B64){const bytes=Uint8Array.from(atob(ERATV_GZIP_B64),c=>c.charCodeAt(0));return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();}
- const res=await fetch('data/eratv.json.gz',{cache:'no-cache'});if(!res.ok)throw new Error('HTTP '+res.status);
+let erLatest=null;
+function erScript(src){return new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=()=>ok();s.onerror=()=>{s.remove();ko(new Error('missing '+src));};document.head.appendChild(s);});}
+const erGunzip=bytes=>new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+async function erFetchGz(url){const res=await fetch(url);if(!res.ok)throw new Error('HTTP '+res.status+' for '+url);
  const enc=res.headers.get('Content-Encoding')||'';const buf=new Uint8Array(await res.arrayBuffer());
- // Some hosts serve .gz with Content-Encoding: gzip (already decoded by the browser), others as raw bytes.
- if(buf[0]===0x1f&&buf[1]===0x8b&&!/gzip/.test(enc))return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
- return JSON.parse(new TextDecoder().decode(buf));
-}
+ // R2 serves .json.gz as raw gzip bytes; a host that sets Content-Encoding: gzip has already decoded them.
+ if(buf[0]===0x1f&&buf[1]===0x8b&&!/gzip/.test(enc))return erGunzip(buf);
+ return JSON.parse(new TextDecoder().decode(buf));}
+async function erGetLatest(){if(erLatest)return erLatest;
+ if(LOCAL){try{await erScript('era-data/index.js');if(window.ERA_DATA&&ERA_DATA.latest){erLatest={...ERA_DATA.latest,local:true};return erLatest;}}catch(e){}}
+ const res=await fetch(ER_DATA+'/latest.json',{cache:'no-cache'});if(!res.ok)throw new Error('HTTP '+res.status+' for '+ER_DATA+'/latest.json');
+ erLatest=await res.json();return erLatest;}
+// name: 'eratv' or 'rinf/<ISO3>'
+async function erGet(name){const L=await erGetLatest();
+ if(L.local){if(!(name in ERA_DATA))await erScript('era-data/'+name+'.js');return erGunzip(Uint8Array.from(atob(ERA_DATA[name]),c=>c.charCodeAt(0)));}
+ return erFetchGz(ER_DATA+'/'+L.base+name+'.json.gz');}
+async function erFetchSnapshot(){return erGet('eratv');}
 async function initEratv(){if(erLoad)return erLoad;erLoad=(async()=>{
  $er('er-detail').innerHTML='<div class="empty">Loading the ERATV register…</div>';
- try{ER=await erFetchSnapshot();}catch(e){ER={format:2,params:[],texts:[],regs:[]};$er('er-detail').innerHTML=`<div class="empty">Could not load the ERATV register (${esc(e.message)}).</div>`;}
+ try{ER=await erFetchSnapshot();}catch(e){ER={format:3,params:[],texts:[],eradis:[],regs:[]};$er('er-empty').innerHTML=`Could not load the ERATV register from ${esc(LOCAL?'era-data/ next to this page or '+ER_DATA:ER_DATA)} (${esc(e.message)}).${LOCAL?' Run <code>python3 tools/era_data_fetch.py</code> to save an offline copy.':''}`;}
  erRows=Array.isArray(ER.regs)?ER.regs:[];erPOrder=ER.params||[];erParams=new Map(erPOrder.map(p=>[p.k,p]));
  for(const r of erRows){erById.set(r.id,r);(erByVer.get(r.ver)||erByVer.set(r.ver,[]).get(r.ver)).push(r);(erByType.get(r.type)||erByType.set(r.type,[]).get(r.type)).push(r);
   erHay.set(r,[r.id,erShowId(r.id),r.ver,r.type,r.name,r.platform,r.ein,r.msName,r.holder,...r.alt,...r.mfr,...r.certs].join(' \u0001 ').toLowerCase());}
@@ -132,27 +144,36 @@ function erHistory(r){if(!r.hist.length)return '<div class="er-note">No authoris
 function erRestrictions(r){if(!r.restr.length)return '<div class="er-note">No restrictions are published for the current authorisation.</div>';
  const by=new Map();for(const [cfg,t] of r.restr)(by.get(t)||by.set(t,[]).get(t)).push(cfg);
  return `<div class="er-note">${by.size} non-coded restriction${by.size===1?'':'s'}, with the configurations they apply to.</div>`+[...by.entries()].map(([t,cfgs])=>`<div class="er-restr"><small>${esc([...new Set(cfgs)].join(' · ')||'All configurations')}</small>${esc(erText(t))}</div>`).join('');}
-async function erApi(path){const res=await fetch(ER_API+path,{headers:{Accept:'application/json'}});if(!res.ok)throw new Error((await res.json().catch(()=>({}))).error||('HTTP '+res.status));return res.json();}
+const ERADIS_URL='https://eradis.era.europa.eu/';
 function erCerts(r,b){if(!r.certs.length){b.innerHTML='<div class="er-note">No certificates or declarations are referenced.</div>';return;}
- b.innerHTML=`<div class="er-note">Certificates and declarations referenced by the authorisation, matched to ERADIS where the identifier is recognisable.</div><div id="er-certlist">${r.certs.map(c=>`<div class="er-cert">${esc(c)}</div>`).join('')}</div><div class="er-note" id="er-certstate">Looking up ERADIS…</div>`;
- erApi('/api/eratv/registrations/'+encodeURIComponent(r.id)+'/certificates').then(d=>{if(erSel!==r||erTab!=='certs')return;
-  $er('er-certlist').innerHTML=d.certificates.map(c=>`<div class="er-cert">${esc(c.raw)}${c.matches.map(m=>`<span class="m">→ <a href="${esc(m.url||'https://eradis.era.europa.eu/')}" target="_blank" rel="noopener">${esc(m.kind)} ${esc(m.ident)} ↗</a>${m.title?` · ${esc(m.title)}`:''}${m.issued?` · issued ${esc(m.issued)}`:''}${m.valid?` · valid ${esc(m.valid)}`:''}${m.bodies?`<br><span class="er-note">${esc(m.bodies)}</span>`:''}</span>`).join('')}</div>`).join('');
-  $er('er-certstate').textContent=`${d.matched} of ${d.total} found in ERADIS (our mirror).`;})
- .catch(e=>{const s=$er('er-certstate');if(s)s.innerHTML=`ERADIS lookup needs the online data service (${esc(e.message)}). Search manually in <a href="https://eradis.era.europa.eu/" target="_blank" rel="noopener">ERADIS ↗</a>.`;});}
+ // r.cm: [[index in r.certs, index in ER.eradis]] matched by tools/era_kg/publicdata.match_certs when the data was built
+ const by=new Map();for(const [ci,di] of (r.cm||[]))(by.get(ci)||by.set(ci,[]).get(ci)).push(ER.eradis[di]);
+ const m=([kind,ident,title,issued,valid,state,url,bodies])=>`<span class="m">→ <a href="${esc(url||ERADIS_URL)}" target="_blank" rel="noopener">${esc(kind)} ${esc(ident)} ↗</a>${title?` · ${esc(title)}`:''}${issued?` · issued ${esc(issued)}`:''}${valid?` · valid ${esc(valid)}`:''}${state?` · ${esc(state)}`:''}${bodies?`<br><span class="er-note">${esc(bodies)}</span>`:''}</span>`;
+ const when=ER.eradisMeta&&ER.eradisMeta.updatedAt?` (ERADIS as of ${esc(new Date(ER.eradisMeta.updatedAt).toLocaleDateString())})`:'';
+ b.innerHTML=`<div class="er-note">Certificates and declarations referenced by the authorisation, matched to ERADIS where the identifier is recognisable.</div><div id="er-certlist">${r.certs.map((c,i)=>`<div class="er-cert">${esc(c)}${(by.get(i)||[]).map(m).join('')}</div>`).join('')}</div><div class="er-note">${by.size} of ${r.certs.length} found in ERADIS${when}. Others: search manually in <a href="${ERADIS_URL}" target="_blank" rel="noopener">ERADIS ↗</a>.</div>`;}
 const ER_CRIT={gauge:'Track gauge',gauging:'Gauging',energy:'Energy supply',detection:'Train detection',protection:'Train protection'};
 const erDot=s=>`<span class="er-dot ${s}" title="${s}"></span>`;
-function erRoute(r,b,country){const c=country||r.ms;b.innerHTML=`<div class="er-warn">Indicative only: compares published ERATV values with RINF track data for five parameters. It is not the route compatibility check of Directive (EU) 2016/797 Art. 23 / OPE TSI 4.2.2.5.</div><div id="er-rc">Checking sections of line in ${esc(c)}…</div>`;
- erApi(`/api/eratv/registrations/${encodeURIComponent(r.id)}/route-compat?country=${encodeURIComponent(c)}&limit=300`).then(d=>{if(erSel!==r||erTab!=='route')return;const s=d.summary,km=s.km||1;
-  const opts=d.countries.map(x=>`<option value="${esc(x.country)}" ${x.country===d.country?'selected':''}>${esc(x.country)} (${x.n.toLocaleString()} sections)</option>`).join('');
+const erRinf=new Map();
+function erRinfFile(c){if(!erRinf.has(c))erRinf.set(c,erGet('rinf/'+c).catch(e=>{erRinf.delete(c);throw e;}));return erRinf.get(c);}
+async function erRoute(r,b,country){b.innerHTML=`<div class="er-warn">Indicative only: compares published ERATV values with RINF track data for five parameters. It is not the route compatibility check of Directive (EU) 2016/797 Art. 23 / OPE TSI 4.2.2.5.</div><div id="er-rc">Loading RINF…</div>`;
+ try{const L=await erGetLatest(),list=L.rinf||[];if(erSel!==r||erTab!=='route')return;
+  if(!list.length){$er('er-rc').innerHTML='<div class="er-note">No RINF data has been published yet.</div>';return;}
+  const c=country||(list.some(x=>x.c===r.ms)?r.ms:list[0].c);
+  const opts=list.map(x=>`<option value="${esc(x.c)}" ${x.c===c?'selected':''}>${esc(x.c)} (${x.n.toLocaleString()} sections)</option>`).join('');
   let h=`<label class="er-note">Country <select id="er-rc-c">${opts}</select></label>`;
-  if(!s.sections){$er('er-rc').innerHTML=h+'<div class="er-note">RINF has no sections of line for this country in our mirror.</div>';}
+  $er('er-rc').innerHTML=h+`<div class="er-note">Checking sections of line in ${esc(c)}…</div>`;
+  $er('er-rc-c').addEventListener('change',e=>erRoute(r,b,e.target.value));
+  const f=await erRinfFile(c);if(erSel!==r||erTab!=='route')return;
+  const {summary:s,results}=ERC.routeCheck(r.codes||{},ERC.sectionsFromRows(c,f.sections)),km=s.km||1;
+  if(!s.sections)h+='<div class="er-note">RINF has no sections of line for this country.</div>';
   else{h+=`<div class="er-rc-sum" role="img" aria-label="${s.ok.km} km compatible, ${s.fail.km} km not, ${s.unknown.km} km unknown"><i class="ok" style="width:${s.ok.km/km*100}%"></i><i class="fail" style="width:${s.fail.km/km*100}%"></i><i class="unknown" style="width:${s.unknown.km/km*100}%"></i></div>`;
    h+=`<div class="er-legend"><span>${erDot('ok')}${s.ok.sections.toLocaleString()} sections · ${s.ok.km.toLocaleString()} km match</span><span>${erDot('fail')}${s.fail.sections.toLocaleString()} · ${s.fail.km.toLocaleString()} km conflict</span><span>${erDot('unknown')}${s.unknown.sections.toLocaleString()} · ${s.unknown.km.toLocaleString()} km not enough data</span></div>`;
-   h+=`<table class="er-rc-crit"><thead><tr><th>Criterion</th><th>${erDot('ok')}match</th><th>${erDot('fail')}conflict</th><th>${erDot('unknown')}unknown</th><th>${erDot('na')}n/a</th></tr></thead><tbody>${d.criteria.map(k=>`<tr><td>${ER_CRIT[k]}</td>${['ok','fail','unknown','na'].map(x=>`<td class="n">${s.criteria[k][x].toLocaleString()}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-   h+=`<h3 class="eratv-section">Sections of line (conflicts first, longest first)</h3><div class="er-rc-list">${d.sections.map(x=>`<div class="s">${erDot(x.overall)}<span class="l">${esc(x.from)} – ${esc(x.to)}<br><span class="er-note">${d.criteria.map(k=>`${erDot(x.by[k])}${ER_CRIT[k]}`).join(' ')}</span></span><span class="k">${x.km} km${x.maxSpeed?` · ${x.maxSpeed} km/h`:''}</span></div>`).join('')}</div>`;
-   $er('er-rc').innerHTML=h;}
-  $er('er-rc-c')?.addEventListener('change',e=>erRoute(r,b,e.target.value));})
- .catch(e=>{const x=$er('er-rc');if(x)x.innerHTML=`<div class="er-note">This check needs the online data service (${esc(e.message)}).</div>`;});}
+   h+=`<table class="er-rc-crit"><thead><tr><th>Criterion</th><th>${erDot('ok')}match</th><th>${erDot('fail')}conflict</th><th>${erDot('unknown')}unknown</th><th>${erDot('na')}n/a</th></tr></thead><tbody>${ERC.CRITERIA.map(k=>`<tr><td>${ER_CRIT[k]}</td>${['ok','fail','unknown','na'].map(x=>`<td class="n">${s.criteria[k][x].toLocaleString()}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+   const shown=results.slice(0,300);
+   h+=`<h3 class="eratv-section">Sections of line (conflicts first, longest first${results.length>shown.length?`; first ${shown.length} of ${results.length.toLocaleString()}`:''})</h3><div class="er-rc-list">${shown.map(x=>`<div class="s">${erDot(x.overall)}<span class="l">${esc(x.sec.op_start)} – ${esc(x.sec.op_end)}<br><span class="er-note">${ERC.CRITERIA.map(k=>`${erDot(x.by[k])}${ER_CRIT[k]}`).join(' ')}</span></span><span class="k">${x.km} km${x.sec.max_speed?` · ${x.sec.max_speed} km/h`:''}</span></div>`).join('')}</div>`;
+   h+=`<div class="er-note">RINF${f.updatedAt?` as of ${esc(new Date(f.updatedAt).toLocaleDateString())}`:''}.</div>`;}
+  $er('er-rc').innerHTML=h;$er('er-rc-c').addEventListener('change',e=>erRoute(r,b,e.target.value));}
+ catch(e){const x=$er('er-rc');if(x)x.innerHTML=`<div class="er-note">Could not load RINF data (${esc(e.message)}).</div>`;}}
 $er('er-detail').addEventListener('click',e=>{const t=e.target.closest('[data-tab]');if(t){erTab=t.dataset.tab;$er('er-detail').querySelectorAll('[data-tab]').forEach(x=>x.setAttribute('aria-selected',x===t));erTabBody(erSel);return;}
  const s=e.target.closest('[data-sel]');if(s){erSelect(s.dataset.sel);return;}
  const a=e.target.closest('[data-act]');if(!a||!erSel)return;const r=erSel;

@@ -3,8 +3,7 @@ import re
 
 from . import ntriples as nt
 from .config import DCT, ERA, FOAF_NAME, RDF_TYPE, RDFS_COMMENT, RDFS_LABEL
-from .d1 import SqlFile
-from .tables import begin, finish, norm_ident
+from .tables import norm_ident
 
 KINDS = {
     ERA + "ECDeclaration": "EC declaration",
@@ -66,16 +65,16 @@ def build(path):
     return rows
 
 
-def rows_to_sql(rows, sql: SqlFile):
-    begin(sql, ["eradis_docs"])
-
-    def gen():
-        for iri, r in rows.items():
-            ident = r.get("ident", "")
-            if not ident:
-                continue
-            titles = list(dict.fromkeys(t.strip() for t in r.get("titles", []) if t.strip()))
-            yield [iri, r["kind"], ident, norm_ident(ident), " · ".join(titles)[:600], r.get("issued", ""),
-                   r.get("valid", ""), r.get("state", ""), r.get("url", ""), "; ".join(r.get("bodies", []))]
-    sql.insert("eradis_docs_new", ["iri", "kind", "ident", "norm", "title", "issued", "valid", "state", "url", "bodies"], gen())
-    finish(sql, ["eradis_docs"])
+def project(rows):
+    """ERADIS documents with an identifier, as compact dicts (persisted between runs; see era_mirror.py)."""
+    out = []
+    for iri, r in rows.items():
+        ident = r.get("ident", "")
+        if not ident:
+            continue
+        titles = list(dict.fromkeys(t.strip() for t in r.get("titles", []) if t.strip()))
+        out.append({"iri": iri, "kind": r["kind"], "ident": ident, "norm": norm_ident(ident),
+                    "title": " · ".join(titles)[:600], "issued": r.get("issued", ""), "valid": r.get("valid", ""),
+                    "state": r.get("state", ""), "url": r.get("url", ""), "bodies": "; ".join(r.get("bodies", []))})
+    out.sort(key=lambda d: d["iri"])
+    return out

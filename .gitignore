@@ -32,3 +32,6 @@ Thumbs.db
 /.wrangler/
 /worker/.deploy.env
 build/
+
+# ERA data for the local map edition (tools/era_data_fetch.py); published to R2 by tools/era_mirror.py, never committed
+/99_Reference_Map/era-data/

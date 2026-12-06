@@ -28,7 +28,8 @@ def endpoint(repo):
     return (override or REPOSITORIES[repo][1]).rstrip("/")
 
 
-# Repositories that are large enough that the nightly job refreshes them less often.
+# What the nightly job downloads: only what the map and the ask app use. The large ones weekly.
+MIRRORED = ["ERATV-KG", "ERA-Onto", "ERADIS-KG", "rinf-plus"]
 WEEKLY = {"ERADIS-KG", "rinf-plus"}
 
 ERA = "http://data.europa.eu/949/"

@@ -5,9 +5,7 @@ import collections
 
 from . import ntriples as nt
 from .config import ERA, RDF_TYPE, RDFS_LABEL
-from .d1 import SqlFile
 from .labels import Labels
-from .tables import begin, finish
 
 SOL = ERA + "SectionOfLine"
 WANT = {
@@ -99,12 +97,5 @@ def build(path, labels: Labels):
             "op_end": op(one(sol, ERA + "opEnd")) if one(sol, ERA + "opEnd") else "", "tracks": tracks,
             **{k: sorted(v - {""}) for k, v in sets.items()}, "max_speed": speed or None,
         })
+    rows.sort(key=lambda r: r["id"])
     return rows
-
-
-def rows_to_sql(rows, sql: SqlFile):
-    cols = ["id", "label", "country", "im", "length_km", "op_start", "op_end", "tracks", "gauges", "gaugings",
-            "energy", "tds", "etcs", "cpw", "line_cats", "max_speed"]
-    begin(sql, ["rinf_sol"])
-    sql.insert("rinf_sol_new", cols, ([r[c] for c in cols] for r in rows))
-    finish(sql, ["rinf_sol"])

@@ -239,7 +239,7 @@ describe("/api/ask", () => {
     expect(done.usage).toEqual({ prompt_tokens: 400, completion_tokens: 60, cost_usd: 0.0003 });
     expect(done.steps).toBe(1);
     // the tool result went back to the model, with tools offered in round 1
-    expect(requests[0].tools.map((t: any) => t.function.name).sort()).toEqual(["citations", "doc_info", "list_docs", "read", "search", "standard", "trv"]);
+    expect(requests[0].tools.map((t: any) => t.function.name).sort()).toEqual(["citations", "doc_info", "eratv_certificates", "eratv_registration", "eratv_route_check", "eratv_search", "list_docs", "read", "search", "standard", "trv"]);
     const toolMsg = requests[1].messages.find((m: any) => m.role === "tool");
     expect(JSON.parse(toolMsg.content).hits.some((h: any) => h.id === 202)).toBe(true);
   });

@@ -1,16 +1,20 @@
-# ERA data: mirror, database and ERATV register
+# ERA data: mirror, static files and ask tables
 
-How Railcert gets ERA's register data (ERATV, ERADIS, RINF, VKM, …), keeps it current, stores it, and serves it to
-the **ERATV register** tab of the reference map.
+How Railcert gets ERA's register data (ERATV, ERADIS, RINF), keeps it current, and serves it to the **ERATV
+register** tab of the reference map and to the **ask app**. Git holds only code: the data lives in Cloudflare.
 
 | Part | Where | What it does |
 |---|---|---|
-| Mirror | [`tools/era_mirror.py`](../../tools/era_mirror.py), [`tools/era_kg/`](../../tools/era_kg/) | download → project → publish |
-| Nightly job | [`.github/workflows/era-mirror.yml`](../../.github/workflows/era-mirror.yml) | runs the mirror, commits the snapshot |
-| Raw archive | Cloudflare R2 `railcert-era-mirror` | exact copies of ERA's repositories |
-| Database | Cloudflare D1 `railcert-era` | query-shaped tables |
-| Data API | [`data-api/`](../../data-api/) → `data.rail.simenf.com` | public read-only API over D1 and R2 |
+| Mirror | [`tools/era_mirror.py`](../../tools/era_mirror.py), [`tools/era_kg/`](../../tools/era_kg/) | pull → dump → build → publish |
+| Nightly job | [`.github/workflows/era-mirror.yml`](../../.github/workflows/era-mirror.yml) | runs the mirror; commits nothing |
+| Map data | R2 `railcert-era-public` → `https://data.rail.simenf.com` | static files: ERATV snapshot, RINF per country |
+| Ask tables | D1 `railcert-ask` (the ask app's own database) | `eratv_*`, `rinf_sol`, `era_meta` |
+| Run state | R2 `railcert-library`, prefix `era-mirror/` (private) | ERADIS/RINF projections, website list, latest raw dumps |
+| Route check | [`tools/era_compat.js`](../../tools/era_compat.js) | one copy: inlined into the map, imported by the ask Worker |
 | ERATV tab | [`tools/eratv_tab.{html,css,js}`](../../tools/) | UI in both map editions |
+| Ask tools | [`worker/src/era.ts`](../../worker/src/era.ts) | `eratv_search`, `eratv_registration`, `eratv_certificates`, `eratv_route_check` |
+
+There is no data API and no second Worker: everything the map needs is precomputed into static files.
 
 ---
 
@@ -19,114 +23,100 @@ the **ERATV register** tab of the reference map.
 ```mermaid
 flowchart LR
   subgraph ERA["ERA sources"]
-    UAT[("UAT GraphDB<br/>graph.uat.data.test-era.europa.eu<br/>ERATV-KG · ERADIS-KG · VKM-KG")]
-    PROD[("Production GraphDB<br/>graph.data.era.europa.eu<br/>rinf-plus · ERA-Onto · era-lex · OCR-KG")]
-    SITE["ERATV website<br/>eratv.era.europa.eu<br/>public list"]
+    UAT[("UAT GraphDB<br/>ERATV-KG · ERADIS-KG")]
+    PROD[("Production GraphDB<br/>rinf-plus · ERA-Onto")]
+    SITE["ERATV website<br/>public list"]
   end
-
   subgraph GHA["GitHub Actions · era-mirror.yml (nightly 02:23 UTC)"]
-    DUMP["dump<br/>N-Triples, HTTP gzip,<br/>parallel per named graph"]
-    BUILD["build<br/>projections"]
+    PULL["pull<br/>previous state"]
+    DUMP["dump<br/>ERATV + ontology nightly,<br/>ERADIS + RINF Sundays"]
+    BUILD["build<br/>projections, ERADIS matching,<br/>static files, SQL"]
     PUB["publish"]
-    MAP["build_nav.py<br/>both map editions"]
   end
-
   subgraph CF["Cloudflare"]
-    R2[("R2<br/>railcert-era-mirror<br/>raw dumps · snapshot")]
-    D1[("D1<br/>railcert-era<br/>tables")]
-    W["Worker railcert-data<br/>data.rail.simenf.com"]
-    PAGES["Pages<br/>rail.simenf.com"]
+    PRIV[("R2 railcert-library<br/>era-mirror/ (private)")]
+    PUBB[("R2 railcert-era-public<br/>data.rail.simenf.com")]
+    D1[("D1 railcert-ask<br/>library + ERA tables")]
+    ASK["Worker railcert-ask<br/>ask.rail.simenf.com"]
+    PAGES["Pages<br/>rail.simenf.com (map code, from git)"]
   end
-
-  REPO[("git repo<br/>tools/data/eratv*.json.gz<br/>99_Reference_Map/")]
-  UI["ERATV tab<br/>(browser)"]
-
   UAT & PROD -- SPARQL /statements --> DUMP
   SITE -- 2 form POSTs --> DUMP
+  PRIV --> PULL --> BUILD
   DUMP --> BUILD --> PUB
-  BUILD --> MAP --> REPO
-  PUB -- dumps --> R2
-  PUB -- SQL import --> D1
-  REPO -- deploy on push --> PAGES
-  D1 --> W
-  R2 --> W
-  PAGES -- "index.html + data/eratv.json.gz" --> UI
-  W -- "JSON: certificates, route check, search" --> UI
+  PUB -- "v/&lt;version&gt;/…, then latest.json" --> PUBB
+  PUB -- "eratv.sql, rinf.sql (when changed)" --> D1
+  PUB -- state, raw dumps --> PRIV
+  PUBB -- "latest.json → eratv.json.gz, rinf/&lt;C&gt;.json.gz" --> MAP["ERATV tab (browser)"]
+  PAGES --> MAP
+  D1 --> ASK
 ```
 
-**Split of work.** Everything the tab needs for browsing, filtering, detail and comparison comes from one static
-snapshot (`eratv.json.gz`, ~2.8 MB). Only the two lookups that need large data go to the API: ERADIS certificate links
-(116k documents) and the RINF route check (70k sections of line). The local edition embeds the snapshot and still
-works offline. Without a network it only loses those two lookups.
+- **Map.** `index.html` (deployed from git by Pages) holds only code. When the ERATV tab opens it reads
+  `latest.json`, then that version's `eratv.json.gz`. Certificates already carry their ERADIS matches. "Where it
+  can run" loads one country's RINF file and runs `era_compat.js` in the browser.
+- **Local edition.** `reference_map.html` loads the same files from `99_Reference_Map/era-data/*.js` (git-ignored,
+  written by [`tools/era_data_fetch.py`](../../tools/era_data_fetch.py), which `tools/finalize.sh` runs), so the
+  tab works offline. Without them it falls back to `data.rail.simenf.com`.
+- **Ask app.** The same registrations, matched certificates and RINF sections are tables in the ask database;
+  the four ERA tools query them. Register facts are never cited as `[c:…]`: the answer names the registration
+  and links its official ERATV entry.
 
 ## 2. Sources
 
-| Repository | Server | Triples (Nov 2026) | Used for |
-|---|---|---|---|
-| ERATV-KG | UAT | 0.94 M | registrations, ~130 parameters, authorisations, restrictions |
-| ERA-Onto | production | 1.7 M | labels of properties and concepts, ERATV parameter numbers, units |
-| ERADIS-KG | UAT | 16.1 M | EC declarations, NoBo/DeBo certificates (link targets) |
-| rinf-plus | production | 42.9 M | sections of line and track parameters (route check) |
-| VKM-KG | UAT | 1.2 M | vehicle keeper markings |
-| era-lex, OCR-KG | production | 0.1 M, 0.3 M | archived raw only |
-| ERATV website list | eratv.era.europa.eu | 4,500 rows | type names; versions not yet in the graph |
+| Repository | Server | Triples (Nov 2026) | Refreshed | Used for |
+|---|---|---|---|---|
+| ERATV-KG | UAT | 0.94 M | nightly | registrations, ~130 parameters, authorisations, restrictions |
+| ERA-Onto | production | 1.7 M | nightly | labels of properties and concepts, ERATV parameter numbers, units |
+| ERADIS-KG | UAT | 16.1 M | Sundays | EC declarations, NoBo/DeBo certificates (link targets) |
+| rinf-plus | production | 42.9 M | Sundays | sections of line and track parameters (route check) |
+| ERATV website list | eratv.era.europa.eu | 4,500 rows | nightly | type names; versions not yet in the graph |
 
-- Servers are set per repository in [`tools/era_kg/config.py`](../../tools/era_kg/config.py). To override one, set
-  `ERA_GRAPH_<REPO>`, e.g. `ERA_GRAPH_ERATV_KG=https://graph.data.era.europa.eu` once ERATV reaches production.
-- `EVR-KG` and `RINF-KG-2025` exist on the servers but return HTTP 401, so they are not mirrored.
+- Servers are set per repository in [`tools/era_kg/config.py`](../../tools/era_kg/config.py) (`MIRRORED`,
+  `WEEKLY`). To override one, set `ERA_GRAPH_<REPO>`, e.g. `ERA_GRAPH_ERATV_KG=https://graph.data.era.europa.eu`
+  once ERATV reaches production.
+- VKM-KG, era-lex and OCR-KG are no longer mirrored (nothing used them). `EVR-KG` and `RINF-KG-2025` return
+  HTTP 401.
 - The ERATV graph is **test data**. It lacks a type-name field and 967 of the website's versions (mostly Directive
   2016/797). The website list fills both gaps; see §5.
 
 ## 3. Keeping it up to date
 
-```mermaid
-sequenceDiagram
-  autonumber
-  participant GH as GitHub Actions (nightly)
-  participant ERA as ERA servers + website
-  participant R2 as R2
-  participant D1 as D1
-  participant Git as git main
-  participant Pages as Cloudflare Pages
-
-  GH->>ERA: ERATV website list (2 POSTs, ~20 s)
-  GH->>ERA: GET /repositories/{repo}/statements?infer=false (gzip)
-  Note over GH,ERA: ERADIS-KG and rinf-plus only on Sundays<br/>(or workflow input weekly = yes)
-  GH->>GH: build: projections, snapshot, SQL (~2 min, 2.4 GB peak)
-  GH->>GH: build_nav.py: both map editions
-  alt Cloudflare secrets present and on main
-    GH->>R2: dumps/{repo}/{date}.nt.gz + latest.nt.gz, manifest.json, snapshot
-    GH->>D1: schema.sql, then {dataset}.sql (load *_new, swap)
-    GH->>D1: mirror_runs + meta.manifest
-  end
-  GH->>Git: commit snapshot + maps (only if changed)
-  Git->>Pages: deploy 99_Reference_Map/online
-```
-
 | Step | Command | Output |
 |---|---|---|
-| dump | `python3 tools/era_mirror.py dump [--repos A,B] [--weekly auto\|yes\|no]` | `build/era/dumps/*.nt.gz`, `build/era/manifest.json`, `tools/data/eratv_site.json.gz` |
-| build | `python3 tools/era_mirror.py build` | `tools/data/eratv.json.gz` (+ copy in `online/data/`), `build/era/sql/{eratv,eradis,rinf,vkm}.sql`, `data-api/schema.sql` |
-| publish | `python3 tools/era_mirror.py publish` | R2 objects, D1 tables, run log |
-| all | `python3 tools/era_mirror.py all` | the three in order |
+| pull | `python3 tools/era_mirror.py pull` | `build/era/state/` from R2 (skipped without credentials) |
+| dump | `python3 tools/era_mirror.py dump [--repos A,B] [--weekly auto\|yes\|no]` | `build/era/dumps/*.nt.gz`, `build/era/state/eratv_site.json.gz` |
+| build | `python3 tools/era_mirror.py build` | `build/era/public/` (bucket layout), `build/era/sql/{eratv,rinf}.sql`, `build/era/state/{eradis,rinf}.json.gz`, `worker/era_schema.sql`, `99_Reference_Map/era-data/` |
+| publish | `python3 tools/era_mirror.py publish [--force-d1]` | R2 and D1, in the order below |
+| all | `python3 tools/era_mirror.py all` | the four in order |
 
-**Download details** ([`dump.py`](../../tools/era_kg/dump.py))
-- **HTTP gzip.** The link from ERA's servers runs at about 1.2 MB/s. Requesting gzip makes downloads 4–6× faster
-  (~31k vs ~7k triples/s), and the compressed bytes are stored as received.
-- **Parallel per graph.** `ERADIS-KG` and `rinf-plus` are fetched one named graph at a time, four in parallel. The
-  parts are verified on disk and then concatenated into one multi-member gzip.
-- **Timings.** A full run takes about 25 min: ERATV 30 s, ontology 30 s, RINF 8 min, ERADIS 10–16 min.
+**Why "state".** ERADIS and RINF are downloaded only on Sundays, but certificate matching runs every night against
+the newest ERATV. `build` saves their projections (ERADIS ~116k documents, RINF ~70k sections, a few MB gzipped)
+to `state/`, `publish` uploads them, and the next night's `pull` brings them back.
+
+**Publish order** (a failure at any step leaves the map on the previous complete version):
+1. upload `v/<version>/…` (new folder; files cached `immutable` for a year);
+2. D1: `era_schema.sql` (idempotent), then `eratv.sql` / `rinf.sql` only if their content changed since the
+   published version (`latest.json` → `d1` checksums);
+3. upload `latest.json` (cached 5 minutes): the map switches to the new version;
+4. upload `state/` and the newest raw dump of each repository downloaded this run (`era-mirror/dumps/<repo>.nt.gz`,
+   one copy each, overwritten);
+5. delete version folders that dropped out of `latest.json` → `history` (the newest 7 are kept).
+
+The version id is `<date>-<content hash>`: an unchanged register keeps its version and nothing is uploaded.
 
 **Safety**
 | Guard | Effect |
 |---|---|
 | Every gzip part decompressed from disk; line count checked | a corrupt or partial download is retried, never published |
 | ERATV or ERA-Onto download fails | the run stops; nothing is rebuilt |
-| New ERATV snapshot keeps < 80 % of the previous graph registrations | build stops, previous snapshot kept |
-| ERATV website fetch fails | warning; previous `eratv_site.json.gz` kept |
-| D1 dataset loaded as `<table>_new`, then `DROP` + `RENAME` | the API never sees a half-loaded table |
+| New register keeps < 80 % of the published graph registrations | build stops; the published version stays |
+| ERATV website fetch fails | warning; previous list (from `state/`) kept |
+| ERADIS or RINF missing this run | the saved projection is reused |
+| D1 dataset loaded as `<table>_new`, then `DROP` + `RENAME` | the ask app never sees a half-loaded table |
+| ERA tables have their own names | `worker/scripts/deploy.sh` (library reload) never drops them |
 | SQL row over D1's 100 KB statement limit | build fails loudly (no truncation) |
-| Snapshot gzip written with `mtime=0` | unchanged data gives identical bytes, so there's no commit |
+| `latest.json` written last | the map never mixes files from two runs |
 
 ## 4. ERA's ERATV model → our registration
 
@@ -187,179 +177,109 @@ It sends one POST per regime with a page size larger than the list, and needs no
 
 Remove the supplement once ERATV is in ERA's production graph with names.
 
-## 6. Database (D1 `railcert-era`)
-
-Generated from [`tools/era_kg/tables.py`](../../tools/era_kg/tables.py) into
-[`data-api/schema.sql`](../../data-api/schema.sql). Don't edit `schema.sql` by hand.
-
-```mermaid
-erDiagram
-  eratv_regs ||--o{ eratv_values : "reg = id"
-  eratv_regs ||--o{ eratv_codes  : "reg = id"
-  eratv_regs ||--o{ eratv_certs  : "reg = id"
-  eratv_regs }o--o{ eratv_texts  : "json refers to text id"
-  eratv_values }o--|| eratv_params : "k"
-  eratv_certs  }o--o{ eradis_docs  : "norm = norm"
-  eratv_codes  }o--o{ rinf_sol     : "compared in Worker (labels)"
-
-  eratv_regs {
-    TEXT id PK "11-001-0001-3-003-BEL"
-    TEXT ver "11-001-0001-3-003"
-    TEXT type "11-001-0001-3"
-    TEXT ms "BEL"
-    TEXT name
-    TEXT status
-    TEXT ein
-    TEXT json "full record, texts by id"
-  }
-  eratv_params {
-    TEXT k PK "maximumDesignSpeed"
-    TEXT label
-    TEXT idx "4.1.2.1"
-    TEXT section
-    TEXT unit
-    INTEGER ord
-  }
-  eratv_values {
-    TEXT reg
-    TEXT k
-    TEXT cfg "'' = type level"
-    TEXT v
-  }
-  eratv_texts {
-    INTEGER id PK
-    INTEGER part PK "40k-char parts"
-    TEXT text
-  }
-  eratv_codes {
-    TEXT reg
-    TEXT k
-    TEXT v
-  }
-  eratv_certs {
-    TEXT reg
-    TEXT raw "as written in ERATV"
-    TEXT norm "A-Z0-9 only"
-  }
-  eradis_docs {
-    TEXT iri PK
-    TEXT kind
-    TEXT ident
-    TEXT norm
-    TEXT title
-    TEXT valid
-    TEXT url
-    TEXT bodies
-  }
-  rinf_sol {
-    TEXT id PK
-    TEXT country
-    REAL length_km
-    TEXT gauges "JSON array"
-    TEXT gaugings "JSON array"
-    TEXT energy "JSON array"
-    TEXT tds "JSON array"
-    TEXT etcs "JSON array"
-    TEXT cpw "JSON array"
-    INTEGER max_speed
-  }
-  vkm {
-    TEXT iri PK
-    TEXT code
-    TEXT org
-    TEXT country
-    TEXT status
-  }
-```
-
-Plus `meta` (`manifest` = last run) and `mirror_runs` (one row per published dump).
-
-| Table | Rows (Nov 2026) | Notes |
-|---|---|---|
-| eratv_regs | 5,438 | 4,471 from the graph + 967 website-only |
-| eratv_values | ~260 k | one row per value; index `(k, v)` serves facets and `p.<param>=` search |
-| eratv_texts | ~4 k texts | restrictions and notes, split to stay under D1's 100 KB statement limit |
-| eratv_certs | ~10 k | candidate identifiers extracted from free text (EC declarations, NoBo numbers) |
-| eradis_docs | 115,916 | EC declarations, NoBo/DeBo certificates, ERADIS documents |
-| rinf_sol | 69,664 | one row per section of line, track parameters aggregated as label sets |
-| vkm | 5,030 | |
-
-**ERADIS linking.** Both sides are normalised to `[A-Z0-9]` only. ERATV's free text is split on separators and
-phrases like "con fecha", and EC-declaration patterns are extracted. About 25 % of non-EIN references match.
-
-**Route check** ([`data-api/src/compat.ts`](../../data-api/src/compat.ts)) compares, per section of line, five
-label sets: track gauge, gauging (EN 15273 containment for G1/GA/GB/GC/G2; national profiles → unknown), energy
-(autonomous / hauled handled), train detection (synonyms) and train protection (ETCS level or class B family
-match: TBL1+ ≈ TBL, PZB 90 ≈ PZB). A section is fail if any criterion fails, ok only if all pass, otherwise
-unknown. It is **indicative**, not the route compatibility check of Directive (EU) 2016/797 Art. 23.
-
-## 7. R2 layout (`railcert-era-mirror`)
+## 6. Static files (bucket `railcert-era-public`, served at `data.rail.simenf.com`)
 
 ```
-dumps/<repo>/<YYYY-MM-DD>.nt.gz   one per published run (explicit statements, N-Triples, gzip)
-dumps/<repo>/latest.nt.gz         copy of the newest
-snapshots/eratv.json.gz           the map's ERATV snapshot
-manifest.json                     endpoints, per-repo triples / bytes / sha256 / fetchedAt of the last run
+latest.json                         {"format":1, "version":"2026-12-06-3f9c1e2a7b", "base":"v/2026-12-06-3f9c1e2a7b/",
+                                     "eratvUpdatedAt", "eradisUpdatedAt", "rinfUpdatedAt",
+                                     "rinf":[{"c":"NOR","n":1234}, …], "files":{name:{bytes,sha256}},
+                                     "d1":{"eratv":sha,"rinf":sha}, "history":[{version, files}, …]}
+v/<version>/eratv.json.gz           ERATV snapshot (format 3, below)
+v/<version>/rinf/<ISO3>.json.gz     {"country","updatedAt","cols":[id,label,im,length_km,op_start,op_end,gauges,
+                                     gaugings,energy,tds,etcs,cpw,max_speed],"sections":[[…],…]}
 ```
 
-The bucket is private; dumps are served through `GET /api/mirror/dumps/<repo>/<file>`.
+Built by [`tools/era_kg/publicdata.py`](../../tools/era_kg/publicdata.py). Files are raw gzip (no
+`Content-Encoding`); the tab decompresses them with `DecompressionStream`.
 
-## 8. Snapshot format (`eratv.json.gz`, format 2)
+**ERATV snapshot, format 3**
 
 ```jsonc
 {
-  "format": 2,
+  "format": 3,
   "updatedAt": "…", "source": "…/repositories/ERATV-KG", "triples": 942630,
-  "site": { "fetchedAt": "…", "records": 4500 },
+  "site": { "fetchedAt": "…", "records": 4500 }, "eradisMeta": { "updatedAt": "…" },
   "params": [ { "k": "maximumDesignSpeed", "l": "Maximum design speed", "i": "4.1.2.1",
                 "s": "General characteristics", "u": "km/h", "c": "…" } ],
   "texts": [ "No traffic on the HSL …" ],            // interned restriction / note texts
+  "eradis": [ [kind, ident, title, issued, valid, state, url, bodies] ],   // only matched documents
   "regs": [ { "id", "ver", "type", "ms", "msName", "name", "kgName", "alt", "platform", "cat", "sub", "mfr",
               "status", "ein", "issued", "modified", "valid", "holder", "note": 12, "method", "kind", "area",
-              "restr": [["1435mm/…", 7]], "req", "certs", "hist", "cfgs", "p", "cp", "site", "src" } ]
+              "restr": [["1435mm/…", 7]], "req", "certs", "cm": [[cert index, eradis index]],
+              "codes": { "gaugingProfile": ["G1"], … },   // route-check parameters
+              "hist", "cfgs", "p", "cp", "site", "src" } ]
 }
 ```
 
-| Edition | How the tab gets it |
-|---|---|
-| local `reference_map.html` | embedded as base64 gzip (`ERATV_GZIP_B64`) |
-| online `index.html` | `fetch('data/eratv.json.gz')` when the tab is first opened; `_headers` caches `/data/*` for 1 h |
+**ERADIS linking** ([`publicdata.match_certs`](../../tools/era_kg/publicdata.py)). Both sides are normalised to
+`[A-Z0-9]` only. ERATV's free text is split on separators and phrases like "con fecha", and EC-declaration
+patterns are extracted. About 25 % of non-EIN references match.
 
-The tab calls the API at `https://data.rail.simenf.com`. For development, point it at a local Worker with
-`localStorage.setItem('railcert-data-api', 'http://127.0.0.1:8792')`.
+**Route check** ([`tools/era_compat.js`](../../tools/era_compat.js)) compares, per section of line, five label
+sets: track gauge, gauging (EN 15273 containment for G1/GA/GB/GC/G2; national profiles → unknown), energy
+(autonomous / hauled handled), train detection (synonyms) and train protection (ETCS level or class B family
+match: TBL1+ ≈ TBL, PZB 90 ≈ PZB). A section is fail if any criterion fails, ok only if all pass, otherwise
+unknown. It is **indicative**, not the route compatibility check of Directive (EU) 2016/797 Art. 23.
+`navigator.py` inlines it into the map as `const ERC={…}`; the Worker imports it (types in `era_compat.d.ts`).
 
-## 9. Operations
+## 7. Ask tables (D1 `railcert-ask`)
 
-**One-time setup:** see [`data-api/README.md`](../../data-api/README.md#setup-development-tests).
-- Run `scripts/setup.sh`.
-- Put the D1 id into `wrangler.jsonc` → `env.production`.
-- Add the GitHub secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and
-  `R2_SECRET_ACCESS_KEY`.
-- Run the workflow once with `weekly = yes`.
+Generated from [`tools/era_kg/tables.py`](../../tools/era_kg/tables.py) into
+[`worker/era_schema.sql`](../../worker/era_schema.sql). Don't edit `era_schema.sql` by hand.
+
+| Table | Rows (Nov 2026) | Notes |
+|---|---|---|
+| eratv_regs | 5,438 | 4,471 from the graph + 967 website-only; `json` = the snapshot record (texts by id) |
+| eratv_params | ~130 | label, ERATV index, section, unit |
+| eratv_values | ~260 k | one row per value (`cfg` '' = type level); `eratv_search` filters on it |
+| eratv_texts | ~4 k texts | restrictions and notes, in 40k-character parts (D1's 100 KB statement limit) |
+| eratv_codes | | labels of the route-check parameters |
+| eratv_certs | | one row per certificate reference matched to an ERADIS document |
+| rinf_sol | 69,664 | one row per section of line, track parameters as JSON label arrays |
+| era_meta | | `eratv.updatedAt`, `eratv.version`, `eratv.eradisUpdatedAt`, `rinf.updatedAt` |
+
+## 8. Operations
+
+**One-time setup** (Cloudflare dashboard or `wrangler`, with an account that owns `simenf.com`):
+```bash
+cd worker
+npx wrangler r2 bucket create railcert-era-public
+npx wrangler r2 bucket domain add railcert-era-public --domain data.rail.simenf.com --zone-id <simenf.com zone id>
+npx wrangler r2 bucket cors set railcert-era-public --file ../tools/era_cors.json
+npx wrangler d1 execute railcert-ask --env production --remote --file era_schema.sql
+```
+- `data.rail.simenf.com` needs its own DNS record (the custom-domain command creates it); it takes precedence
+  over the `*.rail.simenf.com` wildcard.
+- GitHub secrets: `CLOUDFLARE_API_TOKEN` (R2 edit on both buckets, D1 edit), `CLOUDFLARE_ACCOUNT_ID`,
+  `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (an R2 API token for the two buckets).
+- Run the workflow once by hand with `weekly = yes`.
 
 **Local run**
 ```bash
-python3 tools/era_mirror.py dump --repos ERATV-KG,ERA-Onto,VKM-KG   # add ERADIS-KG,rinf-plus for everything
-python3 tools/era_mirror.py build && python3 tools/build_nav.py
-bash data-api/scripts/load_local.sh && (cd data-api && npm run dev)
+python3 tools/era_mirror.py dump --weekly yes   # ~25 min; ERATV + ontology alone take ~1 min
+python3 tools/era_mirror.py build                 # also writes 99_Reference_Map/era-data/ for the local edition
+bash worker/scripts/load_local.sh                 # library + ERA tables into the local D1
 ```
+To try the online edition against local files, serve `build/era/public/` and run
+`localStorage.setItem('railcert-era-data', 'http://127.0.0.1:8000')` in the map's console.
 
 **Tests**
 ```bash
 python3 -m unittest discover -s tools/era_kg -p 'test_*.py'
 ```
 ```bash
-(cd data-api && npm run typecheck && npm test)
+(cd worker && npm run typecheck && npm test)   # includes the ERA tools and era_compat.js
 ```
 
 **Changing things**
 | Task | Where |
 |---|---|
-| Add a D1 table or column | `tables.py` (schema + rows), run `build` to regenerate `schema.sql`, update `data-api/src/api.ts` |
+| Add a D1 table or column | `tables.py` (schema + rows), run `build` to regenerate `era_schema.sql`, update `worker/src/era.ts` |
+| Change the static files | `publicdata.py` (+ `FORMAT`), `eratv_tab.js` |
 | Point a repository at another server | `config.py` `REPOSITORIES` or `ERA_GRAPH_<REPO>` |
 | Refresh ERADIS / RINF nightly instead of Sundays | `config.py` `WEEKLY` |
 | Add a facet in the tab | `ER_FACETS` in `tools/eratv_tab.js` |
-| Tune the route check | `data-api/src/compat.ts` + `test/compat.test.ts` |
+| Tune the route check | `tools/era_compat.js` + `worker/test/era.test.ts` |
 | ERATV reaches production | set `ERA_GRAPH_ERATV_KG`, then drop the website supplement (§5) |
 
 **Known limits**

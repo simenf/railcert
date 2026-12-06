@@ -233,7 +233,6 @@ __ERATV_TAB_HTML__
 <div class="tip" id="tip"></div>
 <script>
 const D=__DATA__;
-const ERATV_GZIP_B64=__ERATV__;
 const docs=new Map(D.docs.map(d=>[d.id,d])), ext=new Map(D.ext.map(e=>[e.id,e]));
 const out=new Map(), inn=new Map();
 const edgeFile=new Map();   // per-edge library file when it differs from the item's default (ERTMS: same specification set)
@@ -961,6 +960,7 @@ const sortMark=()=>document.querySelectorAll('#stab th[data-k]').forEach(th=>{ i
 document.querySelectorAll('#stab th[data-k]').forEach(th=>{ th.tabIndex=0; const go=()=>{const k=th.dataset.k; sdir=(sk===k)?-sdir:(k==='n'?-1:1); sk=k; sortMark(); renderStd();}; th.onclick=go; th.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault(); go();}}; }); sortMark();
 document.getElementById('sq').oninput=renderStd; sa.onchange=renderStd; document.getElementById('sty').onchange=renderStd; renderStd();
 document.addEventListener('click',e=>{const a=e.target.closest('[data-sel]'); if(a){e.preventDefault(); show('ex'); select(a.dataset.sel,true);}});
+__ERA_COMPAT__
 __ERATV_TAB_JS__
 // ---------- static graph (layout precomputed when the map was built) ----------
 const gf=document.getElementById('gfold'); folders.forEach(f=>gf.add(new Option(f,f)));
