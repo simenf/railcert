@@ -147,7 +147,8 @@ def d1_execute(path):
 def fetch_public(path, local=None):
     """GET <PUBLIC_URL>/<path>; returns bytes (or writes local). None if unavailable."""
     try:
-        with urllib.request.urlopen(f"{PUBLIC_URL}/{path}", timeout=60) as r:
+        req = urllib.request.Request(f"{PUBLIC_URL}/{path}", headers={"User-Agent": dump.USER_AGENT})
+        with urllib.request.urlopen(req, timeout=60) as r:
             data = r.read()
     except Exception as exc:  # first run, offline, or the bucket is not set up yet
         print(f"  ({PUBLIC_URL}/{path}: {exc})", flush=True)

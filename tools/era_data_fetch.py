@@ -19,13 +19,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
-from era_kg import publicdata  # noqa: E402
+from era_kg import dump, publicdata  # noqa: E402
 
 PUBLIC_URL = os.environ.get("ERA_PUBLIC_URL", "https://data.rail.simenf.com").rstrip("/")
 
 
 def get(url):
-    with urllib.request.urlopen(url, timeout=120) as r:
+    # Cloudflare blocks Python's default user agent on this domain
+    req = urllib.request.Request(url, headers={"User-Agent": dump.USER_AGENT})
+    with urllib.request.urlopen(req, timeout=120) as r:
         return r.read()
 
 
